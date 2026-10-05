@@ -11,6 +11,7 @@ const DEFAULT_SETTINGS = {
     targetLanguage: 'ko',
     autoExpand: true,
     connectionProfileId: '',
+    vertexAuthMode: 'inherit',
 };
 
 let context;
@@ -162,6 +163,12 @@ function selectedProfile() {
     return supportedProfiles().find(profile => profile.id === settings.connectionProfileId) || null;
 }
 
+function isVertexProfile(profile = selectedProfile()) {
+    if (!profile) return false;
+    const source = context.CONNECT_API_MAP?.[profile.api]?.source;
+    return source === 'vertexai' || profile.api === 'vertexai';
+}
+
 async function translateWithGoogle(text, targetLanguage, signal) {
     const chunks = splitText(text);
     const output = [];
@@ -192,12 +199,16 @@ async function translateWithProfile(text, targetLanguage, signal) {
         { role: 'user', content: text },
     ];
     const maxTokens = Math.max(2048, Math.min(32768, Math.ceil(text.length * 1.5)));
+    const overridePayload = { temperature: 0 };
+    if (isVertexProfile(profile) && ['express', 'full'].includes(settings.vertexAuthMode)) {
+        overridePayload.vertexai_auth_mode = settings.vertexAuthMode;
+    }
     const response = await service.sendRequest(
         profile.id,
         messages,
         maxTokens,
         { stream: false, signal, extractData: true, includePreset: true, includeInstruct: true },
-        { temperature: 0 },
+        overridePayload,
     );
     const result = response?.content;
     if (!result || typeof result !== 'string') throw new Error('연결 프로필 응답에서 번역문을 찾지 못했습니다.');
@@ -621,9 +632,19 @@ function refreshProfileOptions() {
     const note = root.querySelector('#ppt-profile-note');
     if (note) {
         note.textContent = profiles.length
-            ? '선택한 프로필로 백그라운드 요청만 보내며 채팅에는 아무 메시지도 추가하지 않습니다.'
+            ? '백그라운드 요청만 보내며 채팅에는 메시지를 추가하지 않습니다.'
             : '연결 관리자에서 Chat Completion 또는 Text Completion 프로필을 먼저 만들어 주세요.';
     }
+    syncVertexAuthModeUI();
+}
+
+function syncVertexAuthModeUI() {
+    const root = document.getElementById('ppt-settings');
+    if (!root) return;
+    const section = root.querySelector('.ppt-vertex-settings');
+    const select = root.querySelector('#ppt-vertex-auth-mode');
+    if (section) section.hidden = settings.engine !== 'profile' || !isVertexProfile();
+    if (select) select.value = settings.vertexAuthMode;
 }
 
 function syncSettingsInputs() {
@@ -656,10 +677,14 @@ function bindSettings() {
     bind('#ppt-connection-profile', 'change', event => {
         settings.connectionProfileId = event.target.value;
         saveSettings();
+        syncVertexAuthModeUI();
+    });
+    bind('#ppt-vertex-auth-mode', 'change', event => {
+        settings.vertexAuthMode = event.target.value;
+        saveSettings();
     });
     bind('#ppt-refresh-profiles', 'click', () => {
         refreshProfileOptions();
-        toast('success', '연결 프로필 목록을 새로고침했습니다.');
     });
     syncSettingsInputs();
 }
@@ -718,6 +743,9 @@ export async function init() {
         targetLanguage: saved.targetLanguage || DEFAULT_SETTINGS.targetLanguage,
         autoExpand: saved.autoExpand ?? DEFAULT_SETTINGS.autoExpand,
         connectionProfileId: saved.connectionProfileId || DEFAULT_SETTINGS.connectionProfileId,
+        vertexAuthMode: ['inherit', 'express', 'full'].includes(saved.vertexAuthMode)
+            ? saved.vertexAuthMode
+            : DEFAULT_SETTINGS.vertexAuthMode,
     };
     context.extensionSettings[MODULE_ID] = settings;
     sessionStorage.removeItem('ppt:api-key:session');
@@ -728,5 +756,5 @@ export async function init() {
     context.eventSource.on(context.eventTypes.OAI_PRESET_CHANGED_AFTER, handlePresetChanged);
     context.eventSource.on(context.eventTypes.PRESET_CHANGED, handlePresetChanged);
     context.eventSource.on(context.eventTypes.MAIN_API_CHANGED, handlePresetChanged);
-    console.log('[프리셋 프롬프트 번역기] v1.1.0 활성화');
+    console.log('[프리셋 프롬프트 번역기] v1.2.0 활성화');
 }

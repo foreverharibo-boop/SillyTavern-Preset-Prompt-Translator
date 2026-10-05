@@ -1,12 +1,22 @@
+#ppt-settings {
+    font-size: 0.86em;
+}
+
+#ppt-settings .inline-drawer-header {
+    min-height: 34px;
+    padding-block: 0.35em;
+    line-height: 1.2;
+}
+
 #ppt-settings .inline-drawer-content {
-    padding: 0.75em;
+    padding: 0.45em 0.55em;
 }
 
 #ppt-settings label {
     display: flex;
     flex-direction: column;
-    gap: 0.35em;
-    margin: 0.55em 0;
+    gap: 0.2em;
+    margin: 0.3em 0;
 }
 
 #ppt-settings .checkbox_label {
@@ -17,12 +27,12 @@
 .ppt-setting-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0.65em;
+    gap: 0.4em;
 }
 
 .ppt-profile-settings {
-    margin: 0.7em 0;
-    padding: 0.65em;
+    margin: 0.4em 0;
+    padding: 0.4em 0.5em;
     border: 1px solid var(--SmartThemeBorderColor);
     border-radius: 8px;
     background: var(--black20a);
@@ -35,7 +45,7 @@
 .ppt-profile-row {
     display: flex;
     align-items: stretch;
-    gap: 0.5em;
+    gap: 0.3em;
     min-width: 0;
 }
 
@@ -44,23 +54,46 @@
     min-width: 0;
 }
 
+#ppt-refresh-profiles {
+    width: 30px !important;
+    min-width: 30px !important;
+    padding: 0 !important;
+    font-size: 1.15em;
+}
+
+#ppt-settings .text_pole {
+    min-height: 30px !important;
+    height: 30px;
+    padding: 3px 8px !important;
+    line-height: 1.1;
+}
+
+.ppt-vertex-settings[hidden] {
+    display: none !important;
+}
+
+#ppt-settings small {
+    line-height: 1.25;
+}
+
 .ppt-toolbar,
 .ppt-card-actions,
 .ppt-edit-actions {
     display: flex;
     flex-flow: row wrap;
     align-items: center;
-    gap: 0.45em;
+    gap: 0.3em;
 }
 
 .ppt-toolbar {
     width: 100%;
-    margin: 0.6em 0;
-    padding: 0.6em;
+    margin: 0.35em 0;
+    padding: 0.35em;
     border: 1px solid var(--SmartThemeBorderColor);
     border-radius: 8px;
     background: var(--black20a);
     box-sizing: border-box;
+    font-size: 0.84em;
 }
 
 #ppt-settings .menu_button,
@@ -74,7 +107,10 @@
     width: auto !important;
     min-width: max-content;
     max-width: 100%;
-    padding-inline: 0.8em;
+    min-height: 28px !important;
+    height: auto !important;
+    padding: 0.25em 0.55em !important;
+    line-height: 1.1 !important;
     white-space: nowrap !important;
     word-break: keep-all !important;
     overflow-wrap: normal !important;
@@ -99,11 +135,12 @@
 .ppt-inline-translation {
     grid-column: 1 / -1;
     width: 100%;
-    margin-top: 0.55em;
-    padding-top: 0.55em;
+    margin-top: 0.35em;
+    padding-top: 0.35em;
     border-top: 1px dashed var(--SmartThemeBorderColor);
     cursor: default;
     box-sizing: border-box;
+    font-size: 0.9em;
 }
 
 .ppt-inline-translation > summary {
@@ -117,13 +154,13 @@
 .ppt-pair {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0.65em;
-    margin-top: 0.55em;
+    gap: 0.4em;
+    margin-top: 0.35em;
 }
 
 .ppt-card {
     min-width: 0;
-    padding: 0.6em;
+    padding: 0.4em;
     border: 1px solid var(--SmartThemeBorderColor);
     border-radius: 7px;
     background: var(--black20a);
@@ -133,8 +170,8 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-    gap: 0.5em;
-    margin-bottom: 0.45em;
+    gap: 0.35em;
+    margin-bottom: 0.25em;
     font-weight: 700;
 }
 
@@ -145,7 +182,7 @@
     white-space: pre-wrap;
     overflow-wrap: anywhere;
     font: inherit;
-    line-height: 1.5;
+    line-height: 1.35;
     user-select: text;
 }
 
@@ -166,8 +203,8 @@
 }
 
 .ppt-edit-panel {
-    margin-top: 0.7em;
-    padding: 0.7em;
+    margin-top: 0.4em;
+    padding: 0.45em;
     border: 1px solid var(--SmartThemeBorderColor);
     border-radius: 8px;
     background: var(--black20a);
@@ -175,8 +212,8 @@
 
 .ppt-edit-panel textarea {
     width: 100%;
-    min-height: 150px;
-    margin: 0.55em 0;
+    min-height: 110px;
+    margin: 0.35em 0;
     resize: vertical;
 }
 
@@ -189,26 +226,17 @@
 }
 
 @media (max-width: 700px) {
-    .ppt-setting-grid,
     .ppt-pair {
         grid-template-columns: 1fr;
     }
 
     .ppt-toolbar {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
+        display: flex;
     }
 
     .ppt-toolbar .menu_button {
-        width: 100% !important;
-        min-width: 0;
-        min-height: 38px;
-    }
-
-    .ppt-card-actions .menu_button,
-    .ppt-edit-actions .menu_button,
-    .ppt-profile-row .menu_button {
-        min-height: 38px;
+        width: auto !important;
+        min-width: max-content;
     }
 
     .ppt-text {
@@ -217,16 +245,7 @@
 }
 
 @media (max-width: 380px) {
-    .ppt-toolbar {
-        grid-template-columns: 1fr;
-    }
-
-    .ppt-profile-row {
-        flex-wrap: wrap;
-    }
-
-    .ppt-profile-row select,
-    .ppt-profile-row .menu_button {
-        width: 100% !important;
+    #ppt-settings {
+        font-size: 0.82em;
     }
 }

@@ -29,8 +29,17 @@
                 <span>연결 프로필</span>
                 <div class="ppt-profile-row">
                     <select id="ppt-connection-profile" class="text_pole"></select>
-                    <button id="ppt-refresh-profiles" class="menu_button" type="button">새로고침</button>
+                    <button id="ppt-refresh-profiles" class="menu_button" type="button" aria-label="연결 프로필 새로고침" title="연결 프로필 새로고침">↻</button>
                 </div>
+            </label>
+            <label class="ppt-vertex-settings" hidden>
+                <span>Vertex 인증</span>
+                <select id="ppt-vertex-auth-mode" class="text_pole">
+                    <option value="inherit">SillyTavern 설정 사용</option>
+                    <option value="express">API 키 (Express)</option>
+                    <option value="full">서비스 계정 JSON (Full)</option>
+                </select>
+                <small class="text_muted">키나 JSON은 이 확장에 저장하지 않고 SillyTavern에 저장된 인증 정보만 사용합니다.</small>
             </label>
             <small id="ppt-profile-note" class="text_muted"></small>
         </div>
