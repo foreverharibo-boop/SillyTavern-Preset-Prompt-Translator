@@ -505,7 +505,7 @@ async function renderEditPanel() {
         event.preventDefault();
         const livePrompt = promptById(promptId);
         const prompt = { identifier: promptId, name: livePrompt?.name || '프롬프트', content: source.value };
-        panel.classList.add('ppt-busy-visual');
+        translateButton.classList.add('ppt-busy-visual');
         try {
             const result = await runSingleTranslation(prompt);
             if (result !== null) {
@@ -515,7 +515,7 @@ async function renderEditPanel() {
         } catch (error) {
             toast('error', error.message || String(error));
         } finally {
-            panel.classList.remove('ppt-busy-visual');
+            translateButton.classList.remove('ppt-busy-visual');
         }
     });
     const cancelButton = button('번역 취소', 'ppt-cancel-button');
@@ -679,5 +679,5 @@ export async function init() {
     context.eventSource.on(context.eventTypes.OAI_PRESET_CHANGED_AFTER, handlePresetChanged);
     context.eventSource.on(context.eventTypes.PRESET_CHANGED, handlePresetChanged);
     context.eventSource.on(context.eventTypes.MAIN_API_CHANGED, handlePresetChanged);
-    console.log('[프리셋 프롬프트 번역기] v1.4.1 활성화');
+    console.log('[프리셋 프롬프트 번역기] v1.4.2 활성화');
 }
