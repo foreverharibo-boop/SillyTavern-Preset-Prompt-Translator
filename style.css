@@ -197,6 +197,46 @@
     color: var(--fullred);
 }
 
+#completion_prompt_manager #completion_prompt_manager_list li.completion_prompt_manager_prompt.ppt-preview-host {
+    flex-wrap: wrap;
+}
+
+.ppt-inline-translation {
+    grid-column: 1 / -1;
+    flex: 1 0 100%;
+    width: 100%;
+    min-width: 0;
+    margin: 0.35em 0 0;
+    padding: 0.35em 0.5em;
+    border: 0;
+    border-left: 2px solid var(--SmartThemeQuoteColor);
+    border-radius: 4px;
+    background: var(--black20a);
+    box-sizing: border-box;
+    cursor: default;
+    font-size: 0.86em;
+}
+
+.ppt-preview-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5em;
+    margin-bottom: 0.25em;
+}
+
+.ppt-preview-text {
+    max-height: 190px;
+    margin: 0;
+    overflow: auto;
+    color: var(--SmartThemeBodyColor);
+    font: inherit;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+    user-select: text;
+}
+
 #ppt-settings .menu_button,
 .ppt-edit-actions .menu_button {
     display: inline-flex !important;
