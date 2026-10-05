@@ -231,6 +231,19 @@ function isAbortError(error, signal) {
 
 function syncJobUI() {
     const running = Boolean(activeJob);
+    let globalCancel = document.getElementById('ppt-global-cancel');
+    if (running && !globalCancel) {
+        globalCancel = document.createElement('button');
+        globalCancel.id = 'ppt-global-cancel';
+        globalCancel.type = 'button';
+        globalCancel.className = 'menu_button ppt-global-cancel';
+        globalCancel.dataset.pptCancel = 'true';
+        globalCancel.addEventListener('click', cancelActiveJob);
+        document.body.append(globalCancel);
+    }
+    if (running && globalCancel) globalCancel.textContent = `${activeJob.label} 취소`;
+    if (!running) globalCancel?.remove();
+
     document.querySelectorAll('[data-ppt-translate-trigger]').forEach(element => {
         element.toggleAttribute('disabled', running);
         element.classList.toggle('ppt-disabled', running);
@@ -256,8 +269,12 @@ function endJob(job) {
 
 function cancelActiveJob() {
     if (!activeJob) return;
-    activeJob.controller.abort();
-    toast('info', '번역 요청을 취소하는 중입니다.');
+    const job = activeJob;
+    activeJob = null;
+    job.cancelledByUser = true;
+    job.controller.abort();
+    syncJobUI();
+    toast('info', '번역을 취소했습니다. 새 번역을 시작할 수 있습니다.');
 }
 
 async function translatePrompt(prompt, engine, signal, { quiet = false } = {}) {
@@ -285,7 +302,7 @@ async function runSingleTranslation(prompt) {
         return await translatePrompt(prompt, settings.engine, job.controller.signal);
     } catch (error) {
         if (isAbortError(error, job.controller.signal)) {
-            toast('info', '번역을 취소했습니다.');
+            if (!job.cancelledByUser) toast('info', '번역을 취소했습니다.');
             return null;
         }
         throw error;
@@ -388,7 +405,7 @@ async function translateAll(allButton) {
         await refreshPromptPanels();
     }
 
-    if (cancelled) toast('info', `번역을 취소했습니다. 취소 전까지 ${success}개가 저장되었습니다.`);
+    if (cancelled && !job.cancelledByUser) toast('info', `번역을 취소했습니다. 취소 전까지 ${success}개가 저장되었습니다.`);
     else if (failures.length) {
         console.warn('[프롬프트 번역기] 전체 번역 실패 목록', failures);
         toast('warning', `${success}개 완료, ${failures.length}개 실패했습니다. 자세한 내용은 콘솔에 있습니다.`);
@@ -662,5 +679,5 @@ export async function init() {
     context.eventSource.on(context.eventTypes.OAI_PRESET_CHANGED_AFTER, handlePresetChanged);
     context.eventSource.on(context.eventTypes.PRESET_CHANGED, handlePresetChanged);
     context.eventSource.on(context.eventTypes.MAIN_API_CHANGED, handlePresetChanged);
-    console.log('[프리셋 프롬프트 번역기] v1.4.0 활성화');
+    console.log('[프리셋 프롬프트 번역기] v1.4.1 활성화');
 }

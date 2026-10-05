@@ -139,6 +139,23 @@
     border-color: var(--fullred) !important;
 }
 
+.ppt-global-cancel {
+    position: fixed !important;
+    right: 12px;
+    bottom: max(14px, env(safe-area-inset-bottom));
+    z-index: 100000 !important;
+    width: auto !important;
+    min-width: max-content !important;
+    min-height: 30px !important;
+    padding: 0.3em 0.7em !important;
+    border-color: var(--fullred) !important;
+    background: var(--SmartThemeBlurTintColor) !important;
+    color: var(--SmartThemeBodyColor) !important;
+    box-shadow: 0 2px 10px var(--black50a);
+    font-size: 0.82em !important;
+    white-space: nowrap !important;
+}
+
 .ppt-stale {
     color: var(--fullred);
     font-size: 0.85em;
