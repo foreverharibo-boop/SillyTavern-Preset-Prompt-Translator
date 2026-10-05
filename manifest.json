@@ -1,0 +1,17 @@
+{
+  "display_name": "프리셋 프롬프트 번역기",
+  "loading_order": 80,
+  "requires": [],
+  "optional": [],
+  "dependencies": [],
+  "js": "index.js",
+  "css": "style.css",
+  "author": "담은",
+  "version": "1.0.0",
+  "homePage": "https://github.com/foreverharibo-boop/SillyTavern-Preset-Prompt-Translator",
+  "auto_update": false,
+  "minimum_client_version": "1.13.0",
+  "hooks": {
+    "activate": "init"
+  }
+}
