@@ -21,6 +21,7 @@ let storeCache = null;
 let storePresetName = '';
 let renderTimer = 0;
 let activeJob = null;
+let editAutosaveChain = Promise.resolve();
 
 function toast(type, message) {
     const fn = globalThis.toastr?.[type];
@@ -436,8 +437,49 @@ async function renderEditPanel() {
 
     const translationArea = document.createElement('textarea');
     translationArea.className = 'text_pole';
-    translationArea.placeholder = '번역 버튼을 누르면 여기에 표시됩니다. 직접 수정해서 저장할 수도 있어요.';
+    translationArea.placeholder = '번역 버튼을 누르면 여기에 표시됩니다. 수정한 번역은 자동으로 저장됩니다.';
     translationArea.value = record?.translation || '';
+    const sourceHeight = Math.max(Math.round(source.getBoundingClientRect().height), 180);
+    translationArea.style.height = `${sourceHeight}px`;
+    translationArea.style.minHeight = `${sourceHeight}px`;
+
+    let autosaveTimer = 0;
+    translationArea.addEventListener('input', () => {
+        window.clearTimeout(autosaveTimer);
+        status.className = 'ppt-ok';
+        status.textContent = '저장 중…';
+        autosaveTimer = window.setTimeout(() => {
+            const translation = translationArea.value;
+            const sourceText = source.value;
+            editAutosaveChain = editAutosaveChain.then(async () => {
+                const latestStore = await loadStore();
+                if (translation.trim()) {
+                    latestStore.items[String(promptId)] = {
+                        translation,
+                        sourceHash: hashText(sourceText),
+                        engine: 'manual',
+                        connectionProfileId: '',
+                        targetLanguage: settings.targetLanguage,
+                        updatedAt: Date.now(),
+                    };
+                } else {
+                    delete latestStore.items[String(promptId)];
+                }
+                await saveStore();
+                if (translationArea.isConnected && translationArea.value === translation) {
+                    status.className = 'ppt-ok';
+                    status.textContent = translation.trim() ? '자동 저장됨' : '아직 번역 없음';
+                }
+            }).catch(error => {
+                console.error('[프롬프트 번역기] 번역문 자동 저장 실패', error);
+                if (translationArea.isConnected) {
+                    status.className = 'ppt-stale';
+                    status.textContent = '자동 저장 실패';
+                }
+            });
+        }, 450);
+    });
+
     const actions = document.createElement('div');
     actions.className = 'ppt-edit-actions';
     const translateButton = button(record ? '다시 번역' : '번역');
@@ -466,33 +508,7 @@ async function renderEditPanel() {
         event.preventDefault();
         cancelActiveJob();
     });
-    const manualSaveButton = button('수정한 번역 저장');
-    manualSaveButton.addEventListener('click', async event => {
-        event.preventDefault();
-        if (!translationArea.value.trim()) {
-            toast('warning', '저장할 번역문이 없습니다.');
-            return;
-        }
-        const latestStore = await loadStore();
-        latestStore.items[String(promptId)] = {
-            translation: translationArea.value,
-            sourceHash: hashText(source.value),
-            engine: 'manual',
-            connectionProfileId: '',
-            targetLanguage: settings.targetLanguage,
-            updatedAt: Date.now(),
-        };
-        await saveStore();
-        toast('success', '수정한 번역문을 저장했습니다.');
-        await refreshPromptPanels();
-    });
-    const copyButton = button('번역 복사');
-    copyButton.addEventListener('click', async event => {
-        event.preventDefault();
-        await navigator.clipboard.writeText(translationArea.value);
-        toast('success', '번역문을 복사했습니다.');
-    });
-    actions.append(translateButton, cancelButton, manualSaveButton, copyButton);
+    actions.append(translateButton, cancelButton);
     panel.append(head, translationArea, actions);
     syncJobUI();
 }
@@ -646,5 +662,5 @@ export async function init() {
     context.eventSource.on(context.eventTypes.OAI_PRESET_CHANGED_AFTER, handlePresetChanged);
     context.eventSource.on(context.eventTypes.PRESET_CHANGED, handlePresetChanged);
     context.eventSource.on(context.eventTypes.MAIN_API_CHANGED, handlePresetChanged);
-    console.log('[프리셋 프롬프트 번역기] v1.3.0 활성화');
+    console.log('[프리셋 프롬프트 번역기] v1.4.0 활성화');
 }

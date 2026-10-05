@@ -86,11 +86,11 @@
 
 .ppt-toolbar {
     width: 100%;
-    margin: 0.25em 0;
+    margin: 0.1em 0;
     padding: 0;
-    border: 1px solid var(--SmartThemeBorderColor);
-    border-radius: 6px;
-    background: var(--black20a);
+    border: 0;
+    border-radius: 0;
+    background: transparent;
     box-sizing: border-box;
     font-size: 0.78em;
 }
@@ -107,8 +107,8 @@
 }
 
 .ppt-toolbar-actions {
-    padding: 0.25em;
-    border-top: 1px solid var(--SmartThemeBorderColor);
+    padding: 0.2em 0;
+    border: 0;
 }
 
 #ppt-settings .menu_button,
@@ -165,7 +165,6 @@
 
 .ppt-edit-panel textarea {
     width: 100%;
-    min-height: 110px;
     margin: 0.35em 0;
     resize: vertical;
 }
