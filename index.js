@@ -1,22 +1,16 @@
 const MODULE_ID = 'presetPromptTranslator';
 const FALLBACK_PREFIX = 'ppt:preset:';
-const SESSION_KEY = 'ppt:api-key:session';
-const LOCAL_KEY = 'ppt:api-key:local';
 
-const DEFAULT_INSTRUCTION = `Translate the supplied prompt faithfully into the requested language.
+const TRANSLATION_INSTRUCTION = `Translate the supplied prompt faithfully into the requested language.
 Preserve every placeholder, macro, XML/HTML tag, variable, code token, and formatting marker exactly.
 Do not summarize, censor, explain, or add commentary.
 Return only the translated prompt.`;
 
 const DEFAULT_SETTINGS = {
-    engine: 'google',
+    engine: 'profile',
     targetLanguage: 'ko',
     autoExpand: true,
-    apiType: 'openai',
-    apiUrl: 'https://api.openai.com/v1',
-    apiModel: '',
-    apiInstruction: DEFAULT_INSTRUCTION,
-    rememberKey: false,
+    connectionProfileId: '',
 };
 
 let context;
@@ -24,8 +18,8 @@ let settings;
 let observer;
 let storeCache = null;
 let storePresetName = '';
-let bulkRunning = false;
 let renderTimer = 0;
+let activeJob = null;
 
 function toast(type, message) {
     const fn = globalThis.toastr?.[type];
@@ -39,9 +33,7 @@ function debounceRender(delay = 80) {
 }
 
 function currentPrompts() {
-    return Array.isArray(context?.chatCompletionSettings?.prompts)
-        ? context.chatCompletionSettings.prompts
-        : [];
+    return Array.isArray(context?.chatCompletionSettings?.prompts) ? context.chatCompletionSettings.prompts : [];
 }
 
 function promptById(id) {
@@ -93,14 +85,10 @@ async function saveStore() {
     if (!storeCache) await loadStore();
     storeCache.updatedAt = Date.now();
     const presetName = currentPresetName();
-
     try {
         const localforage = globalThis.SillyTavern?.libs?.localforage;
-        if (localforage?.setItem) {
-            await localforage.setItem(FALLBACK_PREFIX + presetName, storeCache);
-        } else {
-            localStorage.setItem(FALLBACK_PREFIX + presetName, JSON.stringify(storeCache));
-        }
+        if (localforage?.setItem) await localforage.setItem(FALLBACK_PREFIX + presetName, storeCache);
+        else localStorage.setItem(FALLBACK_PREFIX + presetName, JSON.stringify(storeCache));
     } catch (error) {
         console.warn('[프롬프트 번역기] 브라우저 저장 실패', error);
         throw error;
@@ -116,18 +104,6 @@ function hashText(text) {
     return (hash >>> 0).toString(16).padStart(8, '0');
 }
 
-function getApiKey() {
-    return sessionStorage.getItem(SESSION_KEY) || localStorage.getItem(LOCAL_KEY) || '';
-}
-
-function setApiKey(value) {
-    if (value) sessionStorage.setItem(SESSION_KEY, value);
-    else sessionStorage.removeItem(SESSION_KEY);
-
-    if (settings.rememberKey && value) localStorage.setItem(LOCAL_KEY, value);
-    else localStorage.removeItem(LOCAL_KEY);
-}
-
 function protectTokens(text) {
     const values = [];
     const patterns = [
@@ -138,7 +114,6 @@ function protectTokens(text) {
         /\{\d+}/g,
         /%[A-Za-z_][A-Za-z0-9_]*%/g,
     ];
-
     let protectedText = text;
     for (const pattern of patterns) {
         protectedText = protectedText.replace(pattern, match => {
@@ -146,7 +121,6 @@ function protectTokens(text) {
             return `__PPT_TOKEN_${String(index).padStart(5, '0')}__`;
         });
     }
-
     return {
         text: protectedText,
         restore(translated) {
@@ -159,7 +133,6 @@ function splitText(text, maxLength = 4200) {
     if (text.length <= maxLength) return [text];
     const chunks = [];
     let remaining = text;
-
     while (remaining.length > maxLength) {
         let cut = remaining.lastIndexOf('\n\n', maxLength);
         if (cut < maxLength * 0.5) cut = remaining.lastIndexOf('\n', maxLength);
@@ -172,14 +145,33 @@ function splitText(text, maxLength = 4200) {
     return chunks;
 }
 
-async function translateWithGoogle(text, targetLanguage) {
+function languageName(code) {
+    return { ko: 'Korean', en: 'English', ja: 'Japanese', 'zh-CN': 'Simplified Chinese', 'zh-TW': 'Traditional Chinese' }[code] || code;
+}
+
+function supportedProfiles() {
+    try {
+        return context.ConnectionManagerRequestService?.getSupportedProfiles?.() || [];
+    } catch (error) {
+        console.warn('[프롬프트 번역기] 연결 프로필 목록을 읽지 못했습니다.', error);
+        return [];
+    }
+}
+
+function selectedProfile() {
+    return supportedProfiles().find(profile => profile.id === settings.connectionProfileId) || null;
+}
+
+async function translateWithGoogle(text, targetLanguage, signal) {
     const chunks = splitText(text);
     const output = [];
     for (const chunk of chunks) {
+        if (signal?.aborted) throw new DOMException('번역이 취소되었습니다.', 'AbortError');
         const response = await fetch('/api/translate/google', {
             method: 'POST',
             headers: context.getRequestHeaders(),
             body: JSON.stringify({ text: chunk, lang: targetLanguage }),
+            signal,
         });
         if (!response.ok) throw new Error(`Google 번역 실패 (${response.status})`);
         output.push(await response.text());
@@ -187,97 +179,107 @@ async function translateWithGoogle(text, targetLanguage) {
     return output.join('');
 }
 
-function normalizedApiUrl(type, rawUrl, model) {
-    const base = rawUrl.trim().replace(/\/+$/, '');
-    if (type === 'gemini') {
-        if (/\:generateContent(?:\?|$)/.test(base)) return base;
-        return `${base}/models/${encodeURIComponent(model)}:generateContent`;
+async function translateWithProfile(text, targetLanguage, signal) {
+    const service = context.ConnectionManagerRequestService;
+    if (!service?.sendRequest) {
+        throw new Error('이 SillyTavern 버전에서는 연결 프로필 요청을 사용할 수 없습니다. SillyTavern을 업데이트해 주세요.');
     }
-    if (/\/chat\/completions$/.test(base)) return base;
-    return `${base}/chat/completions`;
-}
+    const profile = selectedProfile();
+    if (!profile) throw new Error('확장 설정에서 사용할 연결 프로필을 선택해 주세요.');
 
-async function translateWithApi(text, targetLanguage) {
-    const apiKey = getApiKey();
-    if (!apiKey) throw new Error('별도 API 키를 먼저 입력해 주세요.');
-    if (!settings.apiUrl?.trim()) throw new Error('API 주소를 입력해 주세요.');
-    if (!settings.apiModel?.trim()) throw new Error('모델명을 입력해 주세요.');
-
-    const languageName = {
-        ko: 'Korean', en: 'English', ja: 'Japanese',
-        'zh-CN': 'Simplified Chinese', 'zh-TW': 'Traditional Chinese',
-    }[targetLanguage] || targetLanguage;
-    const instruction = `${settings.apiInstruction || DEFAULT_INSTRUCTION}\nTarget language: ${languageName}`;
-    const url = normalizedApiUrl(settings.apiType, settings.apiUrl, settings.apiModel);
-    let response;
-
-    if (settings.apiType === 'gemini') {
-        const geminiUrl = new URL(url);
-        geminiUrl.searchParams.set('key', apiKey);
-        response = await fetch(geminiUrl, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                systemInstruction: { parts: [{ text: instruction }] },
-                contents: [{ role: 'user', parts: [{ text }] }],
-                generationConfig: { temperature: 0 },
-            }),
-        });
-    } else {
-        response = await fetch(url, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                Authorization: `Bearer ${apiKey}`,
-            },
-            body: JSON.stringify({
-                model: settings.apiModel,
-                temperature: 0,
-                messages: [
-                    { role: 'system', content: instruction },
-                    { role: 'user', content: text },
-                ],
-            }),
-        });
-    }
-
-    if (!response.ok) {
-        const details = (await response.text()).slice(0, 500);
-        throw new Error(`AI API 오류 (${response.status})${details ? `: ${details}` : ''}`);
-    }
-
-    const data = await response.json();
-    const result = settings.apiType === 'gemini'
-        ? data?.candidates?.[0]?.content?.parts?.map(part => part?.text || '').join('')
-        : data?.choices?.[0]?.message?.content ?? data?.choices?.[0]?.text;
-    if (!result || typeof result !== 'string') throw new Error('API 응답에서 번역문을 찾지 못했습니다.');
+    const messages = [
+        { role: 'system', content: `${TRANSLATION_INSTRUCTION}\nTarget language: ${languageName(targetLanguage)}` },
+        { role: 'user', content: text },
+    ];
+    const maxTokens = Math.max(2048, Math.min(32768, Math.ceil(text.length * 1.5)));
+    const response = await service.sendRequest(
+        profile.id,
+        messages,
+        maxTokens,
+        { stream: false, signal, extractData: true, includePreset: true, includeInstruct: true },
+        { temperature: 0 },
+    );
+    const result = response?.content;
+    if (!result || typeof result !== 'string') throw new Error('연결 프로필 응답에서 번역문을 찾지 못했습니다.');
     return result.trim();
 }
 
-async function translateText(text, engine = settings.engine) {
+async function translateText(text, engine, signal) {
     const protectedValue = protectTokens(text);
-    const translated = engine === 'api'
-        ? await translateWithApi(protectedValue.text, settings.targetLanguage)
-        : await translateWithGoogle(protectedValue.text, settings.targetLanguage);
+    const translated = engine === 'google'
+        ? await translateWithGoogle(protectedValue.text, settings.targetLanguage, signal)
+        : await translateWithProfile(protectedValue.text, settings.targetLanguage, signal);
     return protectedValue.restore(translated);
 }
 
-async function translatePrompt(prompt, engine, { quiet = false } = {}) {
+function isAbortError(error, signal) {
+    if (signal?.aborted || error?.name === 'AbortError') return true;
+    return Boolean(error?.cause && isAbortError(error.cause, signal));
+}
+
+function syncJobUI() {
+    const running = Boolean(activeJob);
+    document.querySelectorAll('[data-ppt-translate-trigger]').forEach(element => {
+        element.toggleAttribute('disabled', running);
+        element.classList.toggle('ppt-disabled', running);
+    });
+    document.querySelectorAll('[data-ppt-cancel]').forEach(element => {
+        element.toggleAttribute('disabled', !running);
+        element.classList.toggle('ppt-active-cancel', running);
+    });
+}
+
+function beginJob(label) {
+    if (activeJob) throw new Error('다른 번역이 진행 중입니다. 먼저 취소하거나 완료될 때까지 기다려 주세요.');
+    const job = { label, controller: new AbortController() };
+    activeJob = job;
+    syncJobUI();
+    return job;
+}
+
+function endJob(job) {
+    if (activeJob === job) activeJob = null;
+    syncJobUI();
+}
+
+function cancelActiveJob() {
+    if (!activeJob) return;
+    activeJob.controller.abort();
+    toast('info', '번역 요청을 취소하는 중입니다.');
+}
+
+async function translatePrompt(prompt, engine, signal, { quiet = false } = {}) {
     const content = String(prompt?.content || '');
     if (!content.trim()) throw new Error('번역할 내용이 없는 프롬프트입니다.');
-
-    const translation = await translateText(content, engine);
+    const translation = await translateText(content, engine, signal);
+    if (signal?.aborted) throw new DOMException('번역이 취소되었습니다.', 'AbortError');
     const store = await loadStore();
     store.items[String(prompt.identifier)] = {
         translation,
         sourceHash: hashText(content),
         engine,
+        connectionProfileId: engine === 'profile' ? settings.connectionProfileId : '',
         targetLanguage: settings.targetLanguage,
         updatedAt: Date.now(),
     };
     await saveStore();
     if (!quiet) toast('success', `‘${prompt.name || '프롬프트'}’ 번역을 저장했습니다.`);
     return translation;
+}
+
+async function runSingleTranslation(prompt) {
+    const job = beginJob('개별 번역');
+    try {
+        return await translatePrompt(prompt, settings.engine, job.controller.signal);
+    } catch (error) {
+        if (isAbortError(error, job.controller.signal)) {
+            toast('info', '번역을 취소했습니다.');
+            return null;
+        }
+        throw error;
+    } finally {
+        endJob(job);
+    }
 }
 
 function button(label, className = '') {
@@ -317,9 +319,7 @@ async function createTranslationPanel(prompt, record) {
 
     const stale = record && record.sourceHash !== hashText(String(prompt.content || ''));
     const summary = document.createElement('summary');
-    summary.textContent = record
-        ? `원문 + 번역문${stale ? ' · 원문 수정됨' : ''}`
-        : '원문 + 번역문 · 아직 번역 없음';
+    summary.textContent = record ? `원문 + 번역문${stale ? ' · 원문 수정됨' : ''}` : '원문 + 번역문 · 아직 번역 없음';
     if (stale) summary.classList.add('ppt-stale');
 
     const pair = document.createElement('div');
@@ -332,18 +332,17 @@ async function createTranslationPanel(prompt, record) {
     const actions = document.createElement('div');
     actions.className = 'ppt-card-actions';
     const translateButton = button(record ? '다시 번역' : '번역');
+    translateButton.dataset.pptTranslateTrigger = 'true';
     translateButton.addEventListener('click', async event => {
         event.stopPropagation();
-        details.classList.add('ppt-busy');
-        translateButton.textContent = '번역 중…';
+        details.classList.add('ppt-busy-visual');
         try {
-            await translatePrompt(prompt, settings.engine);
-            await refreshPromptPanels();
+            const result = await runSingleTranslation(prompt);
+            if (result !== null) await refreshPromptPanels();
         } catch (error) {
             toast('error', error.message || String(error));
         } finally {
-            details.classList.remove('ppt-busy');
-            translateButton.textContent = record ? '다시 번역' : '번역';
+            details.classList.remove('ppt-busy-visual');
         }
     });
     actions.append(translateButton);
@@ -365,7 +364,6 @@ async function createTranslationPanel(prompt, record) {
         });
         actions.append(copyButton, deleteButton);
     }
-
     details.append(summary, pair, actions);
     return details;
 }
@@ -380,6 +378,7 @@ async function refreshPromptPanels() {
         row.querySelector('.ppt-inline-translation')?.remove();
         row.append(await createTranslationPanel(prompt, store.items[String(id)]));
     }
+    syncJobUI();
     renderEditPanel().catch(console.error);
 }
 
@@ -387,33 +386,19 @@ function makeToolbar() {
     const toolbar = document.createElement('div');
     toolbar.id = 'ppt-toolbar';
     toolbar.className = 'ppt-toolbar';
-
-    const engine = document.createElement('select');
-    engine.className = 'text_pole';
-    engine.innerHTML = '<option value="google">Google 번역 · 키 없음</option><option value="api">별도 AI API</option>';
-    engine.value = settings.engine;
-    engine.title = '번역 방식';
-    engine.addEventListener('change', () => {
-        settings.engine = engine.value;
-        saveSettings();
-        syncSettingsInputs();
-    });
-
     const allButton = button('전체 번역');
     allButton.id = 'ppt-translate-all';
+    allButton.dataset.pptTranslateTrigger = 'true';
     allButton.addEventListener('click', () => translateAll(allButton));
-
+    const cancelButton = button('번역 취소', 'ppt-cancel-button');
+    cancelButton.dataset.pptCancel = 'true';
+    cancelButton.disabled = true;
+    cancelButton.addEventListener('click', cancelActiveJob);
     const expandButton = button('모두 펼치기');
-    expandButton.addEventListener('click', () => {
-        document.querySelectorAll('.ppt-inline-translation').forEach(item => { item.open = true; });
-    });
-
+    expandButton.addEventListener('click', () => document.querySelectorAll('.ppt-inline-translation').forEach(item => { item.open = true; }));
     const collapseButton = button('모두 접기');
-    collapseButton.addEventListener('click', () => {
-        document.querySelectorAll('.ppt-inline-translation').forEach(item => { item.open = false; });
-    });
-
-    const clearButton = button('현재 프리셋 번역 삭제', 'caution');
+    collapseButton.addEventListener('click', () => document.querySelectorAll('.ppt-inline-translation').forEach(item => { item.open = false; }));
+    const clearButton = button('번역 기록 삭제', 'caution');
     clearButton.addEventListener('click', async () => {
         if (!confirm(`‘${currentPresetName()}’에 저장된 번역을 모두 삭제할까요?`)) return;
         storeCache = freshStore();
@@ -422,13 +407,12 @@ function makeToolbar() {
         await refreshPromptPanels();
         toast('success', '현재 프리셋의 번역을 모두 삭제했습니다.');
     });
-
-    toolbar.append(engine, allButton, expandButton, collapseButton, clearButton);
+    toolbar.append(allButton, cancelButton, expandButton, collapseButton, clearButton);
     return toolbar;
 }
 
 async function translateAll(allButton) {
-    if (bulkRunning) return;
+    if (activeJob) return;
     const prompts = [...document.querySelectorAll('#completion_prompt_manager_list .completion_prompt_manager_prompt[data-pm-identifier]')]
         .map(row => promptById(row.dataset.pmIdentifier))
         .filter(prompt => prompt && typeof prompt.content === 'string' && prompt.content.trim());
@@ -437,40 +421,47 @@ async function translateAll(allButton) {
         return;
     }
 
-    bulkRunning = true;
-    allButton.classList.add('ppt-busy');
+    const job = beginJob('전체 번역');
+    allButton.classList.add('ppt-busy-visual');
     let success = 0;
+    let cancelled = false;
     const failures = [];
     try {
         for (let index = 0; index < prompts.length; index += 1) {
+            if (job.controller.signal.aborted) {
+                cancelled = true;
+                break;
+            }
             allButton.textContent = `번역 중 ${index + 1}/${prompts.length}`;
             try {
-                await translatePrompt(prompts[index], settings.engine, { quiet: true });
+                await translatePrompt(prompts[index], settings.engine, job.controller.signal, { quiet: true });
                 success += 1;
             } catch (error) {
+                if (isAbortError(error, job.controller.signal)) {
+                    cancelled = true;
+                    break;
+                }
                 failures.push(`${prompts[index].name || prompts[index].identifier}: ${error.message || error}`);
-                if (settings.engine === 'api' && /키|401|403/.test(error.message || '')) break;
+                if (/프로필|401|403|연결/.test(error.message || '')) break;
             }
         }
     } finally {
-        bulkRunning = false;
-        allButton.classList.remove('ppt-busy');
+        endJob(job);
+        allButton.classList.remove('ppt-busy-visual');
         allButton.textContent = '전체 번역';
         await refreshPromptPanels();
     }
 
-    if (failures.length) {
+    if (cancelled) toast('info', `번역을 취소했습니다. 취소 전까지 ${success}개가 저장되었습니다.`);
+    else if (failures.length) {
         console.warn('[프롬프트 번역기] 전체 번역 실패 목록', failures);
         toast('warning', `${success}개 완료, ${failures.length}개 실패했습니다. 자세한 내용은 콘솔에 있습니다.`);
-    } else {
-        toast('success', `${success}개 프롬프트를 모두 번역했습니다.`);
-    }
+    } else toast('success', `${success}개 프롬프트를 모두 번역했습니다.`);
 }
 
 async function injectPromptManagerUI() {
     const manager = document.getElementById('completion_prompt_manager');
     if (!manager) return;
-
     if (!manager.querySelector('#ppt-toolbar')) {
         const header = manager.querySelector('.completion_prompt_manager_header');
         if (header) header.insertAdjacentElement('afterend', makeToolbar());
@@ -483,32 +474,30 @@ async function injectPromptManagerUI() {
         const id = row.dataset.pmIdentifier;
         const prompt = promptById(id);
         if (!prompt || typeof prompt.content !== 'string' || !prompt.content.trim()) continue;
-
         const controls = row.querySelector('.prompt_manager_prompt_controls');
         if (controls && !controls.querySelector('.ppt-translate-action')) {
             const action = document.createElement('span');
             action.className = 'ppt-translate-action fa-solid fa-language';
             action.title = '이 프롬프트 번역';
+            action.dataset.pptTranslateTrigger = 'true';
             action.addEventListener('click', async event => {
                 event.preventDefault();
                 event.stopPropagation();
-                action.classList.add('ppt-busy');
+                action.classList.add('ppt-busy-visual');
                 try {
-                    await translatePrompt(prompt, settings.engine);
-                    await refreshPromptPanels();
+                    const result = await runSingleTranslation(prompt);
+                    if (result !== null) await refreshPromptPanels();
                 } catch (error) {
                     toast('error', error.message || String(error));
                 } finally {
-                    action.classList.remove('ppt-busy');
+                    action.classList.remove('ppt-busy-visual');
                 }
             });
             controls.prepend(action);
         }
-
-        if (!row.querySelector('.ppt-inline-translation')) {
-            row.append(await createTranslationPanel(prompt, store.items[String(id)]));
-        }
+        if (!row.querySelector('.ppt-inline-translation')) row.append(await createTranslationPanel(prompt, store.items[String(id)]));
     }
+    syncJobUI();
 }
 
 async function renderEditPanel() {
@@ -525,7 +514,6 @@ async function renderEditPanel() {
         panel.className = 'ppt-edit-panel';
         source.insertAdjacentElement('afterend', panel);
     }
-
     const store = await loadStore();
     const record = store.items[String(promptId)];
     const stale = record && record.sourceHash !== hashText(source.value);
@@ -544,29 +532,34 @@ async function renderEditPanel() {
     translationArea.className = 'text_pole';
     translationArea.placeholder = '번역 버튼을 누르면 여기에 표시됩니다. 직접 수정해서 저장할 수도 있어요.';
     translationArea.value = record?.translation || '';
-
     const actions = document.createElement('div');
     actions.className = 'ppt-edit-actions';
     const translateButton = button(record ? '다시 번역' : '번역');
+    translateButton.dataset.pptTranslateTrigger = 'true';
     translateButton.addEventListener('click', async event => {
         event.preventDefault();
         const livePrompt = promptById(promptId);
-        const prompt = {
-            identifier: promptId,
-            name: livePrompt?.name || '새 프롬프트',
-            content: source.value,
-        };
-        panel.classList.add('ppt-busy');
+        const prompt = { identifier: promptId, name: livePrompt?.name || '프롬프트', content: source.value };
+        panel.classList.add('ppt-busy-visual');
         try {
-            translationArea.value = await translatePrompt(prompt, settings.engine);
-            await renderEditPanel();
+            const result = await runSingleTranslation(prompt);
+            if (result !== null) {
+                translationArea.value = result;
+                await renderEditPanel();
+            }
         } catch (error) {
             toast('error', error.message || String(error));
         } finally {
-            panel.classList.remove('ppt-busy');
+            panel.classList.remove('ppt-busy-visual');
         }
     });
-
+    const cancelButton = button('번역 취소', 'ppt-cancel-button');
+    cancelButton.dataset.pptCancel = 'true';
+    cancelButton.disabled = !activeJob;
+    cancelButton.addEventListener('click', event => {
+        event.preventDefault();
+        cancelActiveJob();
+    });
     const manualSaveButton = button('수정한 번역 저장');
     manualSaveButton.addEventListener('click', async event => {
         event.preventDefault();
@@ -579,6 +572,7 @@ async function renderEditPanel() {
             translation: translationArea.value,
             sourceHash: hashText(source.value),
             engine: 'manual',
+            connectionProfileId: '',
             targetLanguage: settings.targetLanguage,
             updatedAt: Date.now(),
         };
@@ -586,21 +580,50 @@ async function renderEditPanel() {
         toast('success', '수정한 번역문을 저장했습니다.');
         await refreshPromptPanels();
     });
-
     const copyButton = button('번역 복사');
     copyButton.addEventListener('click', async event => {
         event.preventDefault();
         await navigator.clipboard.writeText(translationArea.value);
         toast('success', '번역문을 복사했습니다.');
     });
-
-    actions.append(translateButton, manualSaveButton, copyButton);
+    actions.append(translateButton, cancelButton, manualSaveButton, copyButton);
     panel.append(head, translationArea, actions);
+    syncJobUI();
 }
 
 function saveSettings() {
     context.extensionSettings[MODULE_ID] = settings;
     context.saveSettingsDebounced();
+}
+
+function refreshProfileOptions() {
+    const root = document.getElementById('ppt-settings');
+    const select = root?.querySelector('#ppt-connection-profile');
+    if (!select) return;
+    const profiles = supportedProfiles().slice().sort((a, b) => a.name.localeCompare(b.name));
+    select.replaceChildren();
+    const placeholder = document.createElement('option');
+    placeholder.value = '';
+    placeholder.textContent = profiles.length ? '연결 프로필 선택' : '사용 가능한 연결 프로필 없음';
+    select.append(placeholder);
+    for (const profile of profiles) {
+        const option = document.createElement('option');
+        option.value = profile.id;
+        option.textContent = profile.name;
+        select.append(option);
+    }
+    if (!profiles.some(profile => profile.id === settings.connectionProfileId)) {
+        const activeId = context.extensionSettings?.connectionManager?.selectedProfile;
+        settings.connectionProfileId = profiles.some(profile => profile.id === activeId) ? activeId : '';
+        saveSettings();
+    }
+    select.value = settings.connectionProfileId;
+    const note = root.querySelector('#ppt-profile-note');
+    if (note) {
+        note.textContent = profiles.length
+            ? '선택한 프로필로 백그라운드 요청만 보내며 채팅에는 아무 메시지도 추가하지 않습니다.'
+            : '연결 관리자에서 Chat Completion 또는 Text Completion 프로필을 먼저 만들어 주세요.';
+    }
 }
 
 function syncSettingsInputs() {
@@ -609,27 +632,18 @@ function syncSettingsInputs() {
     root.querySelector('#ppt-default-engine').value = settings.engine;
     root.querySelector('#ppt-target-language').value = settings.targetLanguage;
     root.querySelector('#ppt-auto-expand').checked = settings.autoExpand;
-    root.querySelector('#ppt-api-type').value = settings.apiType;
-    root.querySelector('#ppt-api-url').value = settings.apiUrl;
-    root.querySelector('#ppt-api-model').value = settings.apiModel;
-    root.querySelector('#ppt-api-instruction').value = settings.apiInstruction;
-    root.querySelector('#ppt-remember-key').checked = settings.rememberKey;
-    root.querySelector('#ppt-api-key').value = getApiKey();
-    root.querySelector('.ppt-api-settings').style.display = settings.engine === 'api' ? '' : 'none';
+    root.querySelector('.ppt-profile-settings').hidden = settings.engine !== 'profile';
+    refreshProfileOptions();
 }
 
 function bindSettings() {
     const root = document.getElementById('ppt-settings');
     if (!root) return;
-
-    const bind = (selector, eventName, handler) => {
-        root.querySelector(selector)?.addEventListener(eventName, handler);
-    };
+    const bind = (selector, eventName, handler) => root.querySelector(selector)?.addEventListener(eventName, handler);
     bind('#ppt-default-engine', 'change', event => {
         settings.engine = event.target.value;
         saveSettings();
         syncSettingsInputs();
-        debounceRender();
     });
     bind('#ppt-target-language', 'change', event => {
         settings.targetLanguage = event.target.value;
@@ -639,44 +653,14 @@ function bindSettings() {
         settings.autoExpand = event.target.checked;
         saveSettings();
     });
-    bind('#ppt-api-type', 'change', event => {
-        settings.apiType = event.target.value;
-        if (settings.apiType === 'gemini' && settings.apiUrl === DEFAULT_SETTINGS.apiUrl) {
-            settings.apiUrl = 'https://generativelanguage.googleapis.com/v1beta';
-        }
+    bind('#ppt-connection-profile', 'change', event => {
+        settings.connectionProfileId = event.target.value;
         saveSettings();
-        syncSettingsInputs();
     });
-    bind('#ppt-api-url', 'change', event => { settings.apiUrl = event.target.value.trim(); saveSettings(); });
-    bind('#ppt-api-model', 'change', event => { settings.apiModel = event.target.value.trim(); saveSettings(); });
-    bind('#ppt-api-instruction', 'change', event => { settings.apiInstruction = event.target.value; saveSettings(); });
-    bind('#ppt-remember-key', 'change', event => {
-        settings.rememberKey = event.target.checked;
-        saveSettings();
-        setApiKey(root.querySelector('#ppt-api-key').value.trim());
+    bind('#ppt-refresh-profiles', 'click', () => {
+        refreshProfileOptions();
+        toast('success', '연결 프로필 목록을 새로고침했습니다.');
     });
-    bind('#ppt-api-key', 'input', event => setApiKey(event.target.value.trim()));
-    bind('#ppt-clear-key', 'click', () => {
-        sessionStorage.removeItem(SESSION_KEY);
-        localStorage.removeItem(LOCAL_KEY);
-        root.querySelector('#ppt-api-key').value = '';
-        toast('success', '저장된 API 키를 삭제했습니다.');
-    });
-    bind('#ppt-test-api', 'click', async event => {
-        const buttonElement = event.currentTarget;
-        buttonElement.classList.add('ppt-busy');
-        buttonElement.textContent = '시험 중…';
-        try {
-            const result = await translateWithApi('Hello, this is a connection test.', 'ko');
-            toast('success', `연결 성공: ${result.slice(0, 80)}`);
-        } catch (error) {
-            toast('error', error.message || String(error));
-        } finally {
-            buttonElement.classList.remove('ppt-busy');
-            buttonElement.textContent = 'API 연결 시험';
-        }
-    });
-
     syncSettingsInputs();
 }
 
@@ -700,7 +684,6 @@ function watchPromptManager() {
     observer = new MutationObserver(() => debounceRender());
     observer.observe(manager, { childList: true, subtree: true });
     debounceRender(0);
-
     document.addEventListener('click', event => {
         if (event.target.closest?.('.prompt-manager-edit-action')) window.setTimeout(() => renderEditPanel(), 60);
     }, true);
@@ -710,6 +693,7 @@ function watchPromptManager() {
 }
 
 function handlePresetChanged() {
+    cancelActiveJob();
     storeCache = null;
     storePresetName = '';
     window.setTimeout(() => {
@@ -718,19 +702,31 @@ function handlePresetChanged() {
     }, 80);
 }
 
+function bindProfileEvents() {
+    const refresh = () => window.setTimeout(() => refreshProfileOptions(), 0);
+    context.eventSource.on(context.eventTypes.CONNECTION_PROFILE_CREATED, refresh);
+    context.eventSource.on(context.eventTypes.CONNECTION_PROFILE_UPDATED, refresh);
+    context.eventSource.on(context.eventTypes.CONNECTION_PROFILE_DELETED, refresh);
+    context.eventSource.on(context.eventTypes.CONNECTION_PROFILE_LOADED, refresh);
+}
+
 export async function init() {
     context = globalThis.SillyTavern.getContext();
     const saved = context.extensionSettings[MODULE_ID] || {};
-    settings = Object.assign({}, DEFAULT_SETTINGS, saved);
+    settings = {
+        engine: saved.engine === 'google' ? 'google' : DEFAULT_SETTINGS.engine,
+        targetLanguage: saved.targetLanguage || DEFAULT_SETTINGS.targetLanguage,
+        autoExpand: saved.autoExpand ?? DEFAULT_SETTINGS.autoExpand,
+        connectionProfileId: saved.connectionProfileId || DEFAULT_SETTINGS.connectionProfileId,
+    };
     context.extensionSettings[MODULE_ID] = settings;
-
-    if (!settings.rememberKey) localStorage.removeItem(LOCAL_KEY);
+    sessionStorage.removeItem('ppt:api-key:session');
+    localStorage.removeItem('ppt:api-key:local');
+    bindProfileEvents();
     await injectSettings();
     watchPromptManager();
-
     context.eventSource.on(context.eventTypes.OAI_PRESET_CHANGED_AFTER, handlePresetChanged);
     context.eventSource.on(context.eventTypes.PRESET_CHANGED, handlePresetChanged);
     context.eventSource.on(context.eventTypes.MAIN_API_CHANGED, handlePresetChanged);
-
-    console.log('[프리셋 프롬프트 번역기] v1.0.0 활성화');
+    console.log('[프리셋 프롬프트 번역기] v1.1.0 활성화');
 }

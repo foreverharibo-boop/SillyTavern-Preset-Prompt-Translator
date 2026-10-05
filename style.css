@@ -20,33 +20,73 @@
     gap: 0.65em;
 }
 
-.ppt-api-settings {
-    margin-top: 0.75em;
-    padding-top: 0.4em;
-    border-top: 1px solid var(--SmartThemeBorderColor);
-}
-
-.ppt-settings-actions,
-.ppt-toolbar,
-.ppt-card-actions,
-.ppt-edit-actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.45em;
-}
-
-.ppt-toolbar {
-    margin: 0.6em 0;
-    padding: 0.6em;
+.ppt-profile-settings {
+    margin: 0.7em 0;
+    padding: 0.65em;
     border: 1px solid var(--SmartThemeBorderColor);
     border-radius: 8px;
     background: var(--black20a);
 }
 
-.ppt-toolbar select {
-    flex: 1 1 150px;
-    min-width: 120px;
+.ppt-profile-settings[hidden] {
+    display: none !important;
+}
+
+.ppt-profile-row {
+    display: flex;
+    align-items: stretch;
+    gap: 0.5em;
+    min-width: 0;
+}
+
+.ppt-profile-row select {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.ppt-toolbar,
+.ppt-card-actions,
+.ppt-edit-actions {
+    display: flex;
+    flex-flow: row wrap;
+    align-items: center;
+    gap: 0.45em;
+}
+
+.ppt-toolbar {
+    width: 100%;
+    margin: 0.6em 0;
+    padding: 0.6em;
+    border: 1px solid var(--SmartThemeBorderColor);
+    border-radius: 8px;
+    background: var(--black20a);
+    box-sizing: border-box;
+}
+
+#ppt-settings .menu_button,
+.ppt-toolbar .menu_button,
+.ppt-card-actions .menu_button,
+.ppt-edit-actions .menu_button {
+    display: inline-flex !important;
+    flex: 0 0 auto !important;
+    align-items: center;
+    justify-content: center;
+    width: auto !important;
+    min-width: max-content;
+    max-width: 100%;
+    padding-inline: 0.8em;
+    white-space: nowrap !important;
+    word-break: keep-all !important;
+    overflow-wrap: normal !important;
+    writing-mode: horizontal-tb !important;
+}
+
+.ppt-cancel-button:disabled {
+    opacity: 0.4;
+}
+
+.ppt-active-cancel {
+    border-color: var(--fullred) !important;
 }
 
 #completion_prompt_manager #completion_prompt_manager_list li.completion_prompt_manager_prompt .ppt-translate-action {
@@ -63,12 +103,15 @@
     padding-top: 0.55em;
     border-top: 1px dashed var(--SmartThemeBorderColor);
     cursor: default;
+    box-sizing: border-box;
 }
 
 .ppt-inline-translation > summary {
     cursor: pointer;
     color: var(--SmartThemeBodyColor);
     user-select: none;
+    white-space: normal;
+    word-break: keep-all;
 }
 
 .ppt-pair {
@@ -116,8 +159,9 @@
     font-size: 0.85em;
 }
 
-.ppt-busy {
-    opacity: 0.65;
+.ppt-busy-visual,
+.ppt-disabled {
+    opacity: 0.55;
     pointer-events: none;
 }
 
@@ -150,14 +194,39 @@
         grid-template-columns: 1fr;
     }
 
-    .ppt-toolbar .menu_button,
-    .ppt-settings-actions .menu_button,
+    .ppt-toolbar {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .ppt-toolbar .menu_button {
+        width: 100% !important;
+        min-width: 0;
+        min-height: 38px;
+    }
+
     .ppt-card-actions .menu_button,
-    .ppt-edit-actions .menu_button {
-        min-height: 36px;
+    .ppt-edit-actions .menu_button,
+    .ppt-profile-row .menu_button {
+        min-height: 38px;
     }
 
     .ppt-text {
         max-height: 220px;
+    }
+}
+
+@media (max-width: 380px) {
+    .ppt-toolbar {
+        grid-template-columns: 1fr;
+    }
+
+    .ppt-profile-row {
+        flex-wrap: wrap;
+    }
+
+    .ppt-profile-row select,
+    .ppt-profile-row .menu_button {
+        width: 100% !important;
     }
 }

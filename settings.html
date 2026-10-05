@@ -6,10 +6,10 @@
     <div class="inline-drawer-content">
         <div class="ppt-setting-grid">
             <label>
-                <span>기본 번역 방식</span>
+                <span>번역 방식</span>
                 <select id="ppt-default-engine" class="text_pole">
-                    <option value="google">Google 번역 · 키 없음</option>
-                    <option value="api">별도 AI API</option>
+                    <option value="profile">SillyTavern 연결 프로필</option>
+                    <option value="google">Google 번역</option>
                 </select>
             </label>
             <label>
@@ -24,47 +24,20 @@
             </label>
         </div>
 
+        <div class="ppt-profile-settings">
+            <label>
+                <span>연결 프로필</span>
+                <div class="ppt-profile-row">
+                    <select id="ppt-connection-profile" class="text_pole"></select>
+                    <button id="ppt-refresh-profiles" class="menu_button" type="button">새로고침</button>
+                </div>
+            </label>
+            <small id="ppt-profile-note" class="text_muted"></small>
+        </div>
+
         <label class="checkbox_label">
             <input id="ppt-auto-expand" type="checkbox">
             <span>저장된 번역을 프롬프트 목록에서 자동으로 펼치기</span>
         </label>
-
-        <div class="ppt-api-settings">
-            <h4>별도 AI API</h4>
-            <div class="ppt-setting-grid">
-                <label>
-                    <span>API 형식</span>
-                    <select id="ppt-api-type" class="text_pole">
-                        <option value="openai">OpenAI 호환</option>
-                        <option value="gemini">Gemini API</option>
-                    </select>
-                </label>
-                <label>
-                    <span>모델명</span>
-                    <input id="ppt-api-model" class="text_pole" type="text" placeholder="예: gemini-2.5-flash">
-                </label>
-            </div>
-            <label>
-                <span>API 주소</span>
-                <input id="ppt-api-url" class="text_pole" type="url" placeholder="https://api.openai.com/v1">
-            </label>
-            <label>
-                <span>API 키</span>
-                <input id="ppt-api-key" class="text_pole" type="password" autocomplete="off" placeholder="현재 브라우저에만 저장됩니다">
-            </label>
-            <label class="checkbox_label">
-                <input id="ppt-remember-key" type="checkbox">
-                <span>이 브라우저를 닫아도 API 키 기억</span>
-            </label>
-            <label>
-                <span>AI 번역 지침</span>
-                <textarea id="ppt-api-instruction" class="text_pole" rows="5"></textarea>
-            </label>
-            <div class="ppt-settings-actions">
-                <button id="ppt-test-api" class="menu_button" type="button">API 연결 시험</button>
-                <button id="ppt-clear-key" class="menu_button" type="button">저장된 키 삭제</button>
-            </div>
-            <small class="text_muted">API 키는 프리셋이나 Silly 설정 파일에 넣지 않습니다. ‘기억’을 끄면 이 탭을 닫을 때 사라집니다.</small>
-        </div>
     </div>
 </div>
