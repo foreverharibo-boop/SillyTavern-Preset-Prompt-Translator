@@ -76,7 +76,6 @@
     line-height: 1.25;
 }
 
-.ppt-toolbar-actions,
 .ppt-edit-actions {
     display: flex;
     flex-flow: row wrap;
@@ -84,36 +83,121 @@
     gap: 0.3em;
 }
 
+.ppt-header-tools {
+    position: relative;
+    display: flex !important;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.45em;
+    width: auto !important;
+    margin-top: 0.5em !important;
+}
+
+.ppt-header-tools > div {
+    margin-top: 0 !important;
+}
+
 .ppt-toolbar {
-    width: 100%;
-    margin: 0.35em 0 0.05em;
+    position: relative;
+    width: auto;
+    margin: 0;
     padding: 0;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    box-sizing: border-box;
     font-size: 0.78em;
 }
 
 .ppt-toolbar-summary {
-    min-height: 24px;
-    padding: 0.18em 0.5em;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 25px;
+    height: 25px;
+    min-width: 25px;
+    min-height: 25px;
+    padding: 0;
+    border: 1px solid var(--SmartThemeBorderColor);
+    border-radius: 7px;
+    background: var(--black20a);
+    color: var(--SmartThemeBodyColor);
     box-sizing: border-box;
     cursor: pointer;
-    font-weight: 600;
-    line-height: 1.35;
     user-select: none;
-    white-space: nowrap;
+    list-style: none;
+}
+
+.ppt-toolbar-summary::-webkit-details-marker {
+    display: none;
+}
+
+.ppt-toolbar-summary::marker {
+    content: '';
+}
+
+.ppt-toolbar-summary .fa-language {
+    font-size: 0.95em;
 }
 
 .ppt-toolbar-actions {
-    margin-top: -0.25em;
-    padding: 0;
+    position: absolute;
+    z-index: 10000;
+    top: calc(100% + 5px);
+    right: 0;
+    display: flex;
+    flex-direction: column;
+    width: 132px !important;
+    margin-top: 0 !important;
+    padding: 5px;
+    border: 1px solid var(--SmartThemeBorderColor);
+    border-radius: 9px;
+    background: var(--SmartThemeBlurTintColor);
+    box-shadow: 0 6px 18px var(--black50a);
+    box-sizing: border-box;
+}
+
+.ppt-toolbar-title {
+    display: flex;
+    align-items: center;
+    gap: 0.45em;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0.25em 0.5em 0.45em;
+    border-bottom: 1px solid var(--SmartThemeBorderColor);
+    box-sizing: border-box;
+    color: var(--SmartThemeBodyColor);
+    font-weight: 600;
+}
+
+.ppt-popover-action {
+    display: flex;
+    align-items: center;
+    gap: 0.55em;
+    width: 100%;
+    min-height: 27px;
+    margin: 0;
+    padding: 0.35em 0.5em;
     border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--SmartThemeBodyColor);
+    box-sizing: border-box;
+    line-height: 1.15;
+    text-align: left;
+    white-space: nowrap;
+}
+
+.ppt-popover-action:hover:not(:disabled) {
+    background: var(--black20a);
+}
+
+.ppt-popover-action .fa-solid {
+    width: 1em;
+    text-align: center;
+}
+
+.ppt-clear-action {
+    color: var(--fullred);
 }
 
 #ppt-settings .menu_button,
-.ppt-toolbar-actions .menu_button,
 .ppt-edit-actions .menu_button {
     display: inline-flex !important;
     flex: 0 0 auto !important;
@@ -193,13 +277,6 @@
     align-items: center;
     gap: 0.5em;
     flex-wrap: wrap;
-}
-
-@media (max-width: 700px) {
-    .ppt-toolbar-actions .menu_button {
-        width: auto !important;
-        min-width: max-content;
-    }
 }
 
 @media (max-width: 380px) {

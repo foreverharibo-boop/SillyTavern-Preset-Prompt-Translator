@@ -319,6 +319,26 @@ function button(label, className = '') {
     return element;
 }
 
+function popoverButton(label, iconClass, className = '') {
+    const element = document.createElement('button');
+    element.type = 'button';
+    element.className = `ppt-popover-action ${className}`.trim();
+    const icon = document.createElement('span');
+    icon.className = `fa-solid ${iconClass}`;
+    icon.setAttribute('aria-hidden', 'true');
+    const text = document.createElement('span');
+    text.className = 'ppt-action-label';
+    text.textContent = label;
+    element.append(icon, text);
+    return element;
+}
+
+function setButtonLabel(element, label) {
+    const target = element.querySelector('.ppt-action-label');
+    if (target) target.textContent = label;
+    else element.textContent = label;
+}
+
 async function refreshPromptPanels() {
     await loadStore(true);
     document.querySelectorAll('.ppt-inline-translation, .ppt-translate-action').forEach(element => element.remove());
@@ -334,19 +354,32 @@ function makeToolbar() {
 
     const summary = document.createElement('summary');
     summary.className = 'ppt-toolbar-summary';
-    summary.textContent = '번역 도구';
+    summary.title = '번역 도구';
+    summary.setAttribute('aria-label', '번역 도구');
+    const summaryIcon = document.createElement('span');
+    summaryIcon.className = 'fa-solid fa-language';
+    summaryIcon.setAttribute('aria-hidden', 'true');
+    summary.append(summaryIcon);
 
     const actions = document.createElement('div');
     actions.className = 'ppt-toolbar-actions';
-    const allButton = button('전체 번역');
+    const title = document.createElement('div');
+    title.className = 'ppt-toolbar-title';
+    const titleIcon = document.createElement('span');
+    titleIcon.className = 'fa-solid fa-language';
+    titleIcon.setAttribute('aria-hidden', 'true');
+    const titleText = document.createElement('span');
+    titleText.textContent = '번역';
+    title.append(titleIcon, titleText);
+    const allButton = popoverButton('전체 번역', 'fa-play');
     allButton.id = 'ppt-translate-all';
     allButton.dataset.pptTranslateTrigger = 'true';
     allButton.addEventListener('click', () => translateAll(allButton));
-    const cancelButton = button('취소', 'ppt-cancel-button');
+    const cancelButton = popoverButton('취소', 'fa-stop', 'ppt-cancel-button');
     cancelButton.dataset.pptCancel = 'true';
     cancelButton.disabled = true;
     cancelButton.addEventListener('click', cancelActiveJob);
-    const clearButton = button('기록 삭제', 'caution');
+    const clearButton = popoverButton('기록 삭제', 'fa-trash', 'ppt-clear-action');
     clearButton.addEventListener('click', async () => {
         if (!confirm(`‘${currentPresetName()}’에 저장된 번역을 모두 삭제할까요?`)) return;
         storeCache = freshStore();
@@ -355,7 +388,7 @@ function makeToolbar() {
         await refreshPromptPanels();
         toast('success', '현재 프리셋의 번역을 모두 삭제했습니다.');
     });
-    actions.append(allButton, cancelButton, clearButton);
+    actions.append(title, allButton, cancelButton, clearButton);
     toolbar.append(summary, actions);
     toolbar.addEventListener('toggle', () => {
         settings.toolbarOpen = toolbar.open;
@@ -385,7 +418,7 @@ async function translateAll(allButton) {
                 cancelled = true;
                 break;
             }
-            allButton.textContent = `번역 중 ${index + 1}/${prompts.length}`;
+            setButtonLabel(allButton, `번역 중 ${index + 1}/${prompts.length}`);
             try {
                 await translatePrompt(prompts[index], settings.engine, job.controller.signal, { quiet: true });
                 success += 1;
@@ -401,7 +434,7 @@ async function translateAll(allButton) {
     } finally {
         endJob(job);
         allButton.classList.remove('ppt-busy-visual');
-        allButton.textContent = '전체 번역';
+        setButtonLabel(allButton, '전체 번역');
         await refreshPromptPanels();
     }
 
@@ -416,10 +449,16 @@ async function injectPromptManagerUI() {
     const manager = document.getElementById('completion_prompt_manager');
     if (!manager) return;
     manager.querySelectorAll('.ppt-inline-translation, .ppt-translate-action').forEach(element => element.remove());
-    if (!manager.querySelector('#ppt-toolbar')) {
-        const header = manager.querySelector('.completion_prompt_manager_header');
-        if (header) header.insertAdjacentElement('afterend', makeToolbar());
-        else manager.prepend(makeToolbar());
+    const header = manager.querySelector('.completion_prompt_manager_header');
+    const existingToolbar = manager.querySelector('#ppt-toolbar');
+    if (existingToolbar && !existingToolbar.closest('.ppt-header-tools')) existingToolbar.remove();
+    if (header && !header.querySelector('#ppt-toolbar')) {
+        const tokenCounter = header.lastElementChild;
+        const tools = document.createElement('div');
+        tools.className = 'ppt-header-tools';
+        header.append(tools);
+        tools.append(makeToolbar());
+        if (tokenCounter && tokenCounter !== tools) tools.append(tokenCounter);
     }
     syncJobUI();
 }
@@ -679,5 +718,5 @@ export async function init() {
     context.eventSource.on(context.eventTypes.OAI_PRESET_CHANGED_AFTER, handlePresetChanged);
     context.eventSource.on(context.eventTypes.PRESET_CHANGED, handlePresetChanged);
     context.eventSource.on(context.eventTypes.MAIN_API_CHANGED, handlePresetChanged);
-    console.log('[프리셋 프롬프트 번역기] v1.4.2 활성화');
+    console.log('[프리셋 프롬프트 번역기] v1.4.3 활성화');
 }
