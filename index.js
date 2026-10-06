@@ -1,10 +1,12 @@
 const MODULE_ID = 'presetPromptTranslator';
 const FALLBACK_PREFIX = 'ppt:preset:';
 
-const TRANSLATION_INSTRUCTION = `Translate the supplied prompt faithfully into the requested language.
-Preserve every placeholder, macro, XML/HTML tag, variable, code token, and formatting marker exactly.
+const TRANSLATION_INSTRUCTION = `Translate every natural-language word, phrase, comment, label, and instruction in the supplied prompt into the requested language.
+Translate natural-language text even when it appears inside SillyTavern macros, double braces, code fences, comments, metadata blocks, or variable values.
+Preserve only the functional syntax: placeholders, macro command names, variable identifiers, delimiters, XML/HTML tags, operators, code tokens, and formatting markers.
+Do not leave source-language prose untranslated merely because it is wrapped in special syntax.
 Do not summarize, censor, explain, or add commentary.
-Return only the translated prompt.`;
+Return only the fully translated prompt.`;
 
 const DEFAULT_SETTINGS = {
     engine: 'profile',
@@ -110,12 +112,18 @@ function hashText(text) {
 function protectTokens(text) {
     const values = [];
     const patterns = [
-        /```[\s\S]*?```/g,
-        /{{[\s\S]*?}}/g,
+        /{{\s*[A-Za-z_][A-Za-z0-9_.-]*\s*}}/g,
+        /{{\s*\/[A-Za-z_][A-Za-z0-9_.-]*\s*}}/g,
+        /{{\s*(?:setvar|setglobalvar|addvar|incvar|decvar|getvar|getglobalvar)\s*::\s*[A-Za-z_][A-Za-z0-9_.-]*/gi,
+        /{{\s*[A-Za-z_][A-Za-z0-9_.-]*/g,
+        /{{\s*\/\//g,
+        /}}/g,
+        /```[^\n]*/g,
         /<\/?[A-Za-z][^>]*>/g,
         /\$\{[^}]+}/g,
         /\{\d+}/g,
         /%[A-Za-z_][A-Za-z0-9_]*%/g,
+        /@[A-Za-z_][A-Za-z0-9_-]*/g,
     ];
     let protectedText = text;
     for (const pattern of patterns) {
@@ -791,5 +799,5 @@ export async function init() {
     context.eventSource.on(context.eventTypes.OAI_PRESET_CHANGED_AFTER, handlePresetChanged);
     context.eventSource.on(context.eventTypes.PRESET_CHANGED, handlePresetChanged);
     context.eventSource.on(context.eventTypes.MAIN_API_CHANGED, handlePresetChanged);
-    console.log('[프리셋 프롬프트 번역기] v1.4.4 활성화');
+    console.log('[프리셋 프롬프트 번역기] v1.4.5 활성화');
 }
