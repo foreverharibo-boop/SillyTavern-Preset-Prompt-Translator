@@ -213,11 +213,13 @@ async function translateWithProfile(text, targetLanguage, signal) {
     if (isVertexProfile(profile) && ['express', 'full'].includes(settings.vertexAuthMode)) {
         overridePayload.vertexai_auth_mode = settings.vertexAuthMode;
     }
+    // Keep saved generation presets out of translation requests: they may contain
+    // stale Vertex project/auth settings. Use the selected connection profile instead.
     const response = await service.sendRequest(
         profile.id,
         messages,
         maxTokens,
-        { stream: false, signal, extractData: true, includePreset: true, includeInstruct: true },
+        { stream: false, signal, extractData: true, includePreset: false, includeInstruct: true },
         overridePayload,
     );
     const result = response?.content;
@@ -799,5 +801,5 @@ export async function init() {
     context.eventSource.on(context.eventTypes.OAI_PRESET_CHANGED_AFTER, handlePresetChanged);
     context.eventSource.on(context.eventTypes.PRESET_CHANGED, handlePresetChanged);
     context.eventSource.on(context.eventTypes.MAIN_API_CHANGED, handlePresetChanged);
-    console.log('[프리셋 프롬프트 번역기] v1.4.5 활성화');
+    console.log('[프리셋 프롬프트 번역기] v1.4.6 활성화');
 }
