@@ -250,6 +250,7 @@
 }
 
 #ppt-settings .menu_button,
+#ppt-selection-bar .menu_button,
 .ppt-edit-actions .menu_button {
     display: inline-flex !important;
     flex: 0 0 auto !important;
@@ -338,3 +339,43 @@
 }
 
 
+
+
+#ppt-selection-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px;
+    margin: 6px 0;
+    padding: 6px;
+    border: 1px solid var(--SmartThemeBorderColor);
+    border-radius: 7px;
+    color: var(--SmartThemeBodyColor);
+    background: var(--black20a);
+    font-size: 0.8em;
+}
+
+#ppt-selection-count {
+    margin-right: auto;
+    white-space: nowrap;
+}
+
+.ppt-select-control {
+    display: inline-flex;
+    flex: 0 0 26px;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    min-height: 24px;
+    vertical-align: middle;
+    margin: 0 4px 0 0;
+    cursor: pointer;
+}
+
+.ppt-select-checkbox {
+    width: 17px;
+    height: 17px;
+    margin: 0;
+    cursor: pointer;
+    accent-color: var(--SmartThemeQuoteColor);
+}

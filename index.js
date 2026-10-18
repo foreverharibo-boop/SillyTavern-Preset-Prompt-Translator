@@ -33,6 +33,8 @@ let editAutosaveChain = Promise.resolve();
 let translationPreviewsExpanded = false;
 let sourcePreviewsExpanded = false;
 let toolbarPopover = null;
+let selectionMode = false;
+const selectedPromptIds = new Set();
 
 function toast(type, message) {
     const fn = globalThis.toastr?.[type];
@@ -317,6 +319,7 @@ function syncJobUI() {
         element.toggleAttribute('disabled', !running);
         element.classList.toggle('ppt-active-cancel', running);
     });
+    syncSelectionControls();
 }
 
 function beginJob(label) {
@@ -610,6 +613,124 @@ function hasSavedTranslation(prompt, store) {
     return typeof translation === 'string' && Boolean(translation.trim());
 }
 
+function currentTranslatablePrompts() {
+    const prompts = [...document.querySelectorAll('#completion_prompt_manager_list .completion_prompt_manager_prompt[data-pm-identifier]')]
+        .map(row => promptById(row.dataset.pmIdentifier))
+        .filter(prompt => prompt && typeof prompt.content === 'string' && prompt.content.trim());
+    return [...new Map(prompts.map(prompt => [String(prompt.identifier), prompt])).values()];
+}
+
+function clearPromptSelection() {
+    selectionMode = false;
+    selectedPromptIds.clear();
+    document.getElementById('ppt-selection-bar')?.remove();
+    document.querySelectorAll('.ppt-select-control').forEach(element => element.remove());
+}
+
+function syncSelectionControls() {
+    if (!selectionMode) return;
+    const running = Boolean(activeJob);
+    const count = document.getElementById('ppt-selection-count');
+    const label = `${selectedPromptIds.size}개 선택`;
+    // Avoid triggering the prompt manager's child-list observer on every render.
+    if (count && count.textContent !== label) count.textContent = label;
+    document.querySelectorAll('[data-ppt-selection-control]').forEach(element => {
+        element.disabled = running;
+    });
+    document.querySelectorAll('.ppt-select-checkbox').forEach(input => {
+        input.checked = selectedPromptIds.has(input.dataset.promptId);
+        input.disabled = running;
+    });
+    const run = document.getElementById('ppt-translate-selected');
+    if (run) {
+        run.disabled = running || selectedPromptIds.size === 0;
+        run.classList.toggle('ppt-disabled', run.disabled);
+    }
+}
+
+function renderPromptSelection() {
+    if (!selectionMode) return;
+    const list = document.getElementById('completion_prompt_manager_list');
+    if (!list) return;
+    const eligible = new Set(currentTranslatablePrompts().map(prompt => String(prompt.identifier)));
+    for (const id of selectedPromptIds) {
+        if (!eligible.has(id)) selectedPromptIds.delete(id);
+    }
+    let bar = document.getElementById('ppt-selection-bar');
+    if (!bar) {
+        bar = document.createElement('div');
+        bar.id = 'ppt-selection-bar';
+        const count = document.createElement('span');
+        count.id = 'ppt-selection-count';
+        count.setAttribute('aria-live', 'polite');
+        const all = button('전체 선택');
+        all.dataset.pptSelectionControl = 'true';
+        all.addEventListener('click', () => {
+            if (activeJob) return;
+            currentTranslatablePrompts().forEach(prompt => selectedPromptIds.add(String(prompt.identifier)));
+            syncSelectionControls();
+        });
+        const clear = button('선택 해제');
+        clear.dataset.pptSelectionControl = 'true';
+        clear.addEventListener('click', () => {
+            if (activeJob) return;
+            selectedPromptIds.clear();
+            syncSelectionControls();
+        });
+        const run = button('선택 번역');
+        run.id = 'ppt-translate-selected';
+        run.dataset.pptTranslateTrigger = 'true';
+        run.title = '체크한 항목만 번역합니다. 기존 번역이 있으면 새 번역으로 갱신합니다.';
+        run.addEventListener('click', () => {
+            const ids = new Set(selectedPromptIds);
+            translateAll(run, { selectedIds: ids }).catch(error => toast('error', error.message || String(error)));
+        });
+        const exit = button('선택 종료');
+        exit.dataset.pptSelectionControl = 'true';
+        exit.addEventListener('click', () => { if (!activeJob) clearPromptSelection(); });
+        bar.append(count, all, clear, run, exit);
+        list.before(bar);
+    }
+    const rows = list.querySelectorAll('.completion_prompt_manager_prompt[data-pm-identifier]');
+    for (const row of rows) {
+        const id = String(row.dataset.pmIdentifier);
+        let control = row.querySelector('.ppt-select-control');
+        if (!eligible.has(id)) {
+            control?.remove();
+            continue;
+        }
+        if (!control) {
+            control = document.createElement('label');
+            control.className = 'ppt-select-control';
+            control.title = '이 프롬프트 번역 선택';
+            const input = document.createElement('input');
+            input.type = 'checkbox';
+            input.className = 'ppt-select-checkbox';
+            input.dataset.promptId = id;
+            input.addEventListener('change', event => {
+                event.stopPropagation();
+                if (!activeJob) {
+                    if (input.checked) selectedPromptIds.add(id);
+                    else selectedPromptIds.delete(id);
+                }
+                syncSelectionControls();
+            });
+            // Checking a prompt must not activate its editor, toggle, or drag handle.
+            for (const type of ['click', 'pointerdown', 'mousedown', 'touchstart']) {
+                control.addEventListener(type, event => event.stopPropagation());
+            }
+            control.append(input);
+            // Keep SillyTavern's name / controls / tokens grid columns unchanged.
+            const name = row.querySelector('.completion_prompt_manager_prompt_name');
+            if (name) name.prepend(control);
+            else row.prepend(control);
+        }
+        const input = control.querySelector('input');
+        input.setAttribute('aria-label', `${promptById(id)?.name || '프롬프트'} 번역 선택`);
+    }
+    syncSelectionControls();
+}
+
 function makeToolbar() {
     const toolbar = document.createElement('details');
     toolbar.id = 'ppt-toolbar';
@@ -644,6 +765,19 @@ function makeToolbar() {
     missingButton.title = '저장된 번역이 없거나 비어 있는 항목만 번역합니다. 기존 번역은 유지합니다.';
     missingButton.dataset.pptTranslateTrigger = 'true';
     missingButton.addEventListener('click', () => translateAll(missingButton, { onlyMissing: true }).catch(error => toast('error', error.message || String(error))));
+    const selectButton = popoverButton('선택 번역', 'fa-list-check');
+    selectButton.id = 'ppt-start-selection';
+    selectButton.dataset.pptTranslateTrigger = 'true';
+    selectButton.addEventListener('click', () => {
+        if (activeJob) return;
+        if (!currentTranslatablePrompts().length) {
+            toast('warning', '번역할 프롬프트가 없습니다.');
+            return;
+        }
+        selectionMode = true;
+        renderPromptSelection();
+        toolbar.open = false;
+    });
     const cancelButton = popoverButton('취소', 'fa-stop', 'ppt-cancel-button');
     cancelButton.dataset.pptCancel = 'true';
     cancelButton.disabled = true;
@@ -678,7 +812,7 @@ function makeToolbar() {
         await refreshPromptPanels();
         toast('success', '현재 프리셋의 번역을 모두 삭제했습니다.');
     });
-    actions.append(title, allButton, missingButton, cancelButton, expandSourceButton, expandTranslationButton, collapseButton, clearButton);
+    actions.append(title, allButton, missingButton, selectButton, cancelButton, expandSourceButton, expandTranslationButton, collapseButton, clearButton);
     toolbar.append(summary);
     attachToolbarPopover(toolbar, summary, actions);
     toolbar.addEventListener('toggle', () => {
@@ -688,17 +822,17 @@ function makeToolbar() {
     return toolbar;
 }
 
-async function translateAll(allButton, { onlyMissing = false } = {}) {
+async function translateAll(allButton, { onlyMissing = false, selectedIds = null } = {}) {
     if (activeJob) return;
-    let prompts = [...document.querySelectorAll('#completion_prompt_manager_list .completion_prompt_manager_prompt[data-pm-identifier]')]
-        .map(row => promptById(row.dataset.pmIdentifier))
-        .filter(prompt => prompt && typeof prompt.content === 'string' && prompt.content.trim());
+    const selection = selectedIds === null ? null : new Set([...selectedIds].map(String));
+    let prompts = currentTranslatablePrompts();
+    if (selection) prompts = prompts.filter(prompt => selection.has(String(prompt.identifier)));
     if (!prompts.length) {
-        toast('warning', '번역할 프롬프트가 없습니다.');
+        toast('warning', selection ? '번역할 프롬프트를 체크해 주세요.' : '번역할 프롬프트가 없습니다.');
         return;
     }
 
-    const label = onlyMissing ? '미번역만 번역' : '전체 번역';
+    const label = selection ? '선택 번역' : (onlyMissing ? '미번역만 번역' : '전체 번역');
     const job = beginJob(label);
     allButton.classList.add('ppt-busy-visual');
     let success = 0;
@@ -765,6 +899,7 @@ async function injectPromptManagerUI() {
         tools.append(makeToolbar());
         if (tokenCounter && tokenCounter !== tools) tools.append(tokenCounter);
     }
+    renderPromptSelection();
     syncJobUI();
 }
 
@@ -986,6 +1121,7 @@ function watchPromptManager() {
 
 function handlePresetChanged() {
     cancelActiveJob();
+    clearPromptSelection();
     sourcePreviewsExpanded = false;
     translationPreviewsExpanded = false;
     removePromptPreviews();
@@ -1026,8 +1162,5 @@ export async function init() {
     context.eventSource.on(context.eventTypes.OAI_PRESET_CHANGED_AFTER, handlePresetChanged);
     context.eventSource.on(context.eventTypes.PRESET_CHANGED, handlePresetChanged);
     context.eventSource.on(context.eventTypes.MAIN_API_CHANGED, handlePresetChanged);
-    console.log('[프리셋 프롬프트 번역기] v1.4.11 활성화');
+    console.log('[프리셋 프롬프트 번역기] v1.4.12 활성화');
 }
-
-
-
