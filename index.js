@@ -493,7 +493,14 @@ function attachToolbarPopover(toolbar, summary, actions) {
     actions.hidden = true;
     if (nativePopover) actions.setAttribute('popover', 'manual');
     summary.setAttribute('aria-controls', actions.id);
-    document.body.append(actions);
+    // Top-layer rendering does not require moving the menu outside the drawer.
+    // Keep its DOM ancestry so SillyTavern recognizes clicks as inside clicks.
+    (nativePopover ? toolbar : document.body).append(actions);
+    // Also shield the legacy body-mounted fallback from outside-click handlers.
+    // Do not preventDefault: button activation and touch scrolling must still work.
+    for (const type of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'touchstart', 'touchend', 'click']) {
+        actions.addEventListener(type, event => event.stopPropagation(), options);
+    }
 
     const close = () => { toolbar.open = false; sync(); };
     function sync() {
@@ -969,7 +976,7 @@ export async function init() {
     context.eventSource.on(context.eventTypes.OAI_PRESET_CHANGED_AFTER, handlePresetChanged);
     context.eventSource.on(context.eventTypes.PRESET_CHANGED, handlePresetChanged);
     context.eventSource.on(context.eventTypes.MAIN_API_CHANGED, handlePresetChanged);
-    console.log('[프리셋 프롬프트 번역기] v1.4.9 활성화');
+    console.log('[프리셋 프롬프트 번역기] v1.4.10 활성화');
 }
 
 
