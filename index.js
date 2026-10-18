@@ -853,6 +853,6 @@ export async function init() {
     context.eventSource.on(context.eventTypes.OAI_PRESET_CHANGED_AFTER, handlePresetChanged);
     context.eventSource.on(context.eventTypes.PRESET_CHANGED, handlePresetChanged);
     context.eventSource.on(context.eventTypes.MAIN_API_CHANGED, handlePresetChanged);
-    console.log('[프리셋 프롬프트 번역기] v1.4.7 활성화');
+    console.log('[프리셋 프롬프트 번역기] v1.4.8 활성화');
 }
 
