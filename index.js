@@ -31,6 +31,7 @@ let renderTimer = 0;
 let activeJob = null;
 let editAutosaveChain = Promise.resolve();
 let previewsExpanded = false;
+let toolbarPopover = null;
 
 function toast(type, message) {
     const fn = globalThis.toastr?.[type];
@@ -465,6 +466,103 @@ async function renderTranslationPreviews() {
     }
 }
 
+// Resolve legacy rgba/hex theme colors without relying on relative-color CSS.
+function opaqueThemeColor(value) {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 1;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return '#202020';
+    ctx.fillStyle = '#202020';
+    ctx.fillStyle = value || '#202020';
+    const normalized = ctx.fillStyle;
+    if (normalized.startsWith('#')) return normalized.slice(0, 7);
+    const rgb = normalized.match(/^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/i);
+    if (rgb) return `rgb(${rgb[1]}, ${rgb[2]}, ${rgb[3]})`;
+    // Canvas also accepts newer color spaces; convert those to sRGB.
+    ctx.fillRect(0, 0, 1, 1);
+    const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+    return `rgb(${r}, ${g}, ${b})`;
+}
+
+function attachToolbarPopover(toolbar, summary, actions) {
+    toolbarPopover?.destroy();
+    const listeners = new AbortController();
+    const options = { signal: listeners.signal };
+    const nativePopover = typeof actions.showPopover === 'function';
+    actions.id = 'ppt-toolbar-popover';
+    actions.hidden = true;
+    if (nativePopover) actions.setAttribute('popover', 'manual');
+    summary.setAttribute('aria-controls', actions.id);
+    document.body.append(actions);
+
+    const close = () => { toolbar.open = false; sync(); };
+    function sync() {
+        if (!toolbar.isConnected) { toolbarPopover?.destroy(); return; }
+        summary.setAttribute('aria-expanded', String(toolbar.open));
+        if (!toolbar.open || !summary.getClientRects().length) {
+            if (nativePopover && actions.matches(':popover-open')) actions.hidePopover();
+            actions.hidden = true;
+            return;
+        }
+        const theme = getComputedStyle(toolbar);
+        for (const name of ['--SmartThemeBodyColor', '--SmartThemeBorderColor', '--fullred', '--black20a', '--black50a']) {
+            actions.style.setProperty(name, theme.getPropertyValue(name));
+        }
+        actions.style.setProperty('background', opaqueThemeColor(theme.getPropertyValue('--SmartThemeBlurTintColor').trim()), 'important');
+        actions.style.fontSize = theme.fontSize;
+        actions.hidden = false;
+        if (nativePopover && !actions.matches(':popover-open')) actions.showPopover();
+        const anchor = summary.getBoundingClientRect();
+        const viewport = window.visualViewport;
+        const left = viewport?.offsetLeft || 0;
+        const top = viewport?.offsetTop || 0;
+        const width = viewport?.width || window.innerWidth;
+        const height = viewport?.height || window.innerHeight;
+        actions.style.maxHeight = `${Math.max(40, height - 16)}px`;
+        const menu = actions.getBoundingClientRect();
+        const x = Math.max(left + 8, Math.min(anchor.right - menu.width, left + width - menu.width - 8));
+        const below = anchor.bottom + 5;
+        const y = below + menu.height <= top + height - 8 ? below : Math.max(top + 8, anchor.top - menu.height - 5);
+        actions.style.left = `${x}px`;
+        actions.style.top = `${y}px`;
+    }
+    toolbar.addEventListener('toggle', sync, options);
+    document.addEventListener('click', event => {
+        if (toolbar.open && !toolbar.contains(event.target) && !actions.contains(event.target)) close();
+    }, options);
+    document.addEventListener('keydown', event => {
+        if (toolbar.open && event.key === 'Escape') {
+            close();
+            summary.focus();
+            event.preventDefault();
+        }
+    }, options);
+    window.addEventListener('resize', sync, options);
+    document.addEventListener('scroll', sync, { ...options, capture: true });
+    window.visualViewport?.addEventListener('resize', sync, options);
+    window.visualViewport?.addEventListener('scroll', sync, options);
+    const themeObserver = new MutationObserver(sync);
+    for (const element of [document.documentElement, document.body]) {
+        themeObserver.observe(element, { attributes: true, attributeFilter: ['style', 'class'] });
+    }
+    toolbarPopover = {
+        toolbar, sync,
+        destroy() {
+            listeners.abort();
+            themeObserver.disconnect();
+            actions.remove();
+            toolbarPopover = null;
+        },
+    };
+    // makeToolbar is called before its anchor is inserted into the document.
+    queueMicrotask(sync);
+}
+
+function hasSavedTranslation(prompt, store) {
+    const translation = store.items[String(prompt.identifier)]?.translation;
+    return typeof translation === 'string' && Boolean(translation.trim());
+}
+
 function makeToolbar() {
     const toolbar = document.createElement('details');
     toolbar.id = 'ppt-toolbar';
@@ -493,7 +591,12 @@ function makeToolbar() {
     const allButton = popoverButton('전체 번역', 'fa-play');
     allButton.id = 'ppt-translate-all';
     allButton.dataset.pptTranslateTrigger = 'true';
-    allButton.addEventListener('click', () => translateAll(allButton));
+    allButton.addEventListener('click', () => translateAll(allButton).catch(error => toast('error', error.message || String(error))));
+    const missingButton = popoverButton('미번역만 번역', 'fa-language');
+    missingButton.id = 'ppt-translate-missing';
+    missingButton.title = '저장된 번역이 없거나 비어 있는 항목만 번역합니다. 기존 번역은 유지합니다.';
+    missingButton.dataset.pptTranslateTrigger = 'true';
+    missingButton.addEventListener('click', () => translateAll(missingButton, { onlyMissing: true }).catch(error => toast('error', error.message || String(error))));
     const cancelButton = popoverButton('취소', 'fa-stop', 'ppt-cancel-button');
     cancelButton.dataset.pptCancel = 'true';
     cancelButton.disabled = true;
@@ -519,8 +622,9 @@ function makeToolbar() {
         await refreshPromptPanels();
         toast('success', '현재 프리셋의 번역을 모두 삭제했습니다.');
     });
-    actions.append(title, allButton, cancelButton, expandButton, collapseButton, clearButton);
-    toolbar.append(summary, actions);
+    actions.append(title, allButton, missingButton, cancelButton, expandButton, collapseButton, clearButton);
+    toolbar.append(summary);
+    attachToolbarPopover(toolbar, summary, actions);
     toolbar.addEventListener('toggle', () => {
         settings.toolbarOpen = toolbar.open;
         saveSettings();
@@ -528,9 +632,9 @@ function makeToolbar() {
     return toolbar;
 }
 
-async function translateAll(allButton) {
+async function translateAll(allButton, { onlyMissing = false } = {}) {
     if (activeJob) return;
-    const prompts = [...document.querySelectorAll('#completion_prompt_manager_list .completion_prompt_manager_prompt[data-pm-identifier]')]
+    let prompts = [...document.querySelectorAll('#completion_prompt_manager_list .completion_prompt_manager_prompt[data-pm-identifier]')]
         .map(row => promptById(row.dataset.pmIdentifier))
         .filter(prompt => prompt && typeof prompt.content === 'string' && prompt.content.trim());
     if (!prompts.length) {
@@ -538,12 +642,21 @@ async function translateAll(allButton) {
         return;
     }
 
-    const job = beginJob('전체 번역');
+    const label = onlyMissing ? '미번역만 번역' : '전체 번역';
+    const job = beginJob(label);
     allButton.classList.add('ppt-busy-visual');
     let success = 0;
     let cancelled = false;
     const failures = [];
     try {
+        if (onlyMissing) {
+            const store = await loadStore();
+            prompts = prompts.filter(prompt => !hasSavedTranslation(prompt, store));
+            if (!prompts.length) {
+                toast('info', '미번역 프롬프트가 없습니다. 기존 번역을 모두 유지했습니다.');
+                return;
+            }
+        }
         for (let index = 0; index < prompts.length; index += 1) {
             if (job.controller.signal.aborted) {
                 cancelled = true;
@@ -565,11 +678,13 @@ async function translateAll(allButton) {
     } finally {
         endJob(job);
         allButton.classList.remove('ppt-busy-visual');
-        setButtonLabel(allButton, '전체 번역');
+        setButtonLabel(allButton, label);
         await refreshPromptPanels();
     }
 
-    if (cancelled && !job.cancelledByUser) toast('info', `번역을 취소했습니다. 취소 전까지 ${success}개가 저장되었습니다.`);
+    if (cancelled) {
+        if (!job.cancelledByUser) toast('info', `번역을 취소했습니다. 취소 전까지 ${success}개가 저장되었습니다.`);
+    }
     else if (failures.length) {
         console.warn('[프롬프트 번역기] 전체 번역 실패 목록', failures);
         toast('warning', `${success}개 완료, ${failures.length}개 실패했습니다. 자세한 내용은 콘솔에 있습니다.`);
@@ -577,6 +692,7 @@ async function translateAll(allButton) {
 }
 
 async function injectPromptManagerUI() {
+    if (toolbarPopover && !toolbarPopover.toolbar.isConnected) toolbarPopover.destroy();
     const manager = document.getElementById('completion_prompt_manager');
     if (!manager) return;
     manager.querySelectorAll('.ppt-translate-action').forEach(element => element.remove());
@@ -853,6 +969,7 @@ export async function init() {
     context.eventSource.on(context.eventTypes.OAI_PRESET_CHANGED_AFTER, handlePresetChanged);
     context.eventSource.on(context.eventTypes.PRESET_CHANGED, handlePresetChanged);
     context.eventSource.on(context.eventTypes.MAIN_API_CHANGED, handlePresetChanged);
-    console.log('[프리셋 프롬프트 번역기] v1.4.8 활성화');
+    console.log('[프리셋 프롬프트 번역기] v1.4.9 활성화');
 }
+
 

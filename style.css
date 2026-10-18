@@ -137,22 +137,31 @@
 }
 
 .ppt-toolbar-actions {
-    position: absolute;
-    z-index: 10000;
-    top: calc(100% + 5px);
-    right: 0;
+    position: fixed !important;
+    z-index: 2147483647 !important;
+    inset: auto;
+    margin: 0;
+    opacity: 1 !important;
+    filter: none !important;
+    backdrop-filter: none !important;
+    overflow-y: auto;
+    max-width: calc(100vw - 16px);
     display: flex;
     flex-direction: column;
-    width: 132px !important;
+    width: 170px !important;
     margin-top: 0 !important;
     padding: 5px;
     border: 1px solid var(--SmartThemeBorderColor);
     border-radius: 9px;
-    /* Keep the theme RGB channels, but never inherit its transparency. */
+    /* The theme color is made opaque in JS, including on older browsers. */
     background: #202020;
-    background: rgb(from var(--SmartThemeBlurTintColor, #202020) r g b / 1);
+    color: var(--SmartThemeBodyColor);
     box-shadow: 0 6px 18px var(--black50a);
     box-sizing: border-box;
+}
+
+.ppt-toolbar-actions[hidden] {
+    display: none !important;
 }
 
 .ppt-toolbar-title {
@@ -326,3 +335,4 @@
         font-size: 0.82em;
     }
 }
+
