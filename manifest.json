@@ -7,7 +7,7 @@
   "js": "index.js",
   "css": "style.css",
   "author": "담은",
-  "version": "1.4.10",
+  "version": "1.4.11",
   "homePage": "https://github.com/foreverharibo-boop/SillyTavern-Preset-Prompt-Translator",
   "auto_update": false,
   "minimum_client_version": "1.13.0",
@@ -15,4 +15,5 @@
     "activate": "init"
   }
 }
+
 

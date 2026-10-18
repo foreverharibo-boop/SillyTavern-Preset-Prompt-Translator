@@ -148,7 +148,7 @@
     max-width: calc(100vw - 16px);
     display: flex;
     flex-direction: column;
-    width: 170px !important;
+    width: 190px !important;
     margin-top: 0 !important;
     padding: 5px;
     border: 1px solid var(--SmartThemeBorderColor);
@@ -212,6 +212,7 @@
     flex-wrap: wrap;
 }
 
+.ppt-inline-source,
 .ppt-inline-translation {
     grid-column: 1 / -1;
     flex: 1 0 100%;
@@ -335,4 +336,5 @@
         font-size: 0.82em;
     }
 }
+
 
