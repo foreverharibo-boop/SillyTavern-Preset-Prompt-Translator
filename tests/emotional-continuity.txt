@@ -1,0 +1,38 @@
+{{// 실험실의 온도와 시간을 기록하는 예제입니다.}}{{trim}}
+
+{{if {{.weave_mode == lite}} }}
+
+## SAMPLE_CHECKLIST
+[Mode: {{.weave_mode}}]
+
+NEVER leave a sample tray uncovered while the ventilation fan is running.
+Follow USER_CONTROL and Pacing guidance when {{user}} requests a shorter checklist.
+- Check the label before placing a jar on the shelf.
+- Record the temperature beside the sample identifier.
+
+{{/if}}{{trim}}
+
+{{if {{.weave_mode == full}} }}
+
+## SAMPLE_CHECKLIST
+[Mode: {{.weave_mode}}]
+
+Do not stack glass containers on the edge of a workbench.
+
+### Equipment
+Use the numbered shelves and keep the clean lids in a separate container.
+Follow PACING when presenting the checklist to {{char}}.
+
+### Records
+Summarize the inspection and note any sample that needs another measurement.
+
+{{/if}}
+
+{{if {{.weave_sr == off}} }}
+
+## SAMPLE_HANDOFF
+
+Place the completed notebook on the front desk before switching off the lights.
+Leave a copy of the summary for {{user}} and return the borrowed measuring tools.
+
+{{/if}}{{trim}}
